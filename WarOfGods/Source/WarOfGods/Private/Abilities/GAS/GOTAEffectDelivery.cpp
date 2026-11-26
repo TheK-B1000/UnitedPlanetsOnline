@@ -299,6 +299,17 @@ AGOTAEffectDelivery::AGOTAEffectDelivery()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
+FSoftObjectPath AGOTAEffectDelivery::WarningMarkAsset()
+{
+	return FSoftObjectPath(GroundDecalPath);
+}
+
+void AGOTAEffectDelivery::AddPresentationAssets(TArray<FSoftObjectPath>& Out)
+{
+	Out.AddUnique(FSoftObjectPath(GroundDecalPath));
+	Out.AddUnique(FSoftObjectPath(GroundFlamePath));
+}
+
 void AGOTAEffectDelivery::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);

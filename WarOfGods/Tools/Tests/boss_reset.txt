@@ -1,0 +1,29 @@
+# Boss attack assets on re-entry, in a live Horde match: a boss is spawned, throws, and is defeated; garbage is
+# collected so what he held can unload; a fresh boss is spawned into the same game and his first boulder must wait for
+# his own assets (never load at the release) and run in full. Sustain only keeps the test player alive (not balance).
+gota.Net.Sustain 300 60
+r.MotionBlurQuality 0
+# the boss attacks only while a wave is live
+wait 12
+gota.Boss.Spawn QuarryBehemoth
+wait 1
+gota.Boss.Skip
+gota.Boss.AI 2
+wait 1
+gota.Boss.PlaceOnAttack 0 800 0
+gota.Boss.Attack MoltenBoulder
+wait 4
+gota.Boss.PlaceTarget 250 0
+gota.Net.KillEnemy 0
+wait 3
+obj gc
+wait 1
+gota.Boss.Spawn QuarryBehemoth
+wait 1
+gota.Boss.Skip
+gota.Boss.AI 2
+gota.Boss.PlaceOnAttack 0 800 0
+gota.Boss.Attack MoltenBoulder
+wait 5
+gota.Boss.Dump
+quit

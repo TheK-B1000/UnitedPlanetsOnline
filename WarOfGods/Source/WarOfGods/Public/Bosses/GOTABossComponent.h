@@ -92,6 +92,11 @@ public:
 	APawn* DebugGetIntroPlayer() const { return IntroPlayer.Get(); }
 	/** Test scripts (gota.Boss.AI 2): the boss stands still and uses only forced attacks. */
 	void DebugSetForcedOnly(bool bOn) { bDebugForcedOnly = bOn; }
+	/** Whether every asset an attack shows at its release is loaded on this machine (server and clients). */
+	bool AreAttackAssetsReady() const { return bAttackAssetsReady; }
+	/** Test hook (cold load): forget readiness and load the release assets again; readiness is held back a further
+	 *  <HoldSeconds> after the load completes, as a slow disk would. */
+	void DebugReloadAttackAssets(float HoldSeconds);
 
 protected:
 	UFUNCTION()
@@ -181,6 +186,25 @@ protected:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> Preloaded;
+
+	/**
+	 * Assets an attack shows at its release (projectile and zone effects, the ground warning mark and flames, the
+	 * attack element's status effect). They used to load synchronously in the release frame: a slow first load (about
+	 * 410 ms once, packaged) let the first Molten Boulder land before anyone could dodge it. They now load
+	 * asynchronously when the boss is set up, on the server and on every client; the handle keeps them resident for
+	 * the encounter, and the server does not choose an attack until they are ready (or a time limit runs out).
+	 */
+	void RequestAttackAssets(const UGOTABossDefinition* Def);
+	void OnAttackAssetsLoaded();
+	void FinishAttackAssets(bool bTimedOut);
+	TSharedPtr<struct FStreamableHandle> AttackAssetsHandle;
+	bool bAttackAssetsReady = false;
+	bool bAttackAssetsWaitLogged = false;
+	double AttackAssetsRequestedAt = -1.0;
+	double AttackAssetsHoldUntil = 0.0; // test hook: readiness held back until this real time
+	/** Attacks whose warning-critical asset (their projectile or zone effect, or the ground mark) failed to load: never
+	 *  chosen, so a player is never attacked without the warning. A missing cosmetic asset only logs a warning. */
+	TSet<int32> AttackAssetsMissing;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACameraActor> IntroCamera;

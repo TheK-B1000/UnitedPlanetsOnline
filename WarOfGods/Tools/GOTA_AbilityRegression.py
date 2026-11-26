@@ -35,9 +35,14 @@ QUARRY = "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.DuelGame
 # Docs/GOTA_AYLA_PLAYABLE.md). One line per character with a body, on the machine that ran the check.
 AYLA_DRIFT_OK = r"BODYDRIFT BP_Player\S+ hero=Ayla samples=\d{2,} max=([0-9]|[1-3][0-9]|4[0-4])\.\d"
 AYLA_DRIFT_BAD = r"BODYDRIFT \S+ hero=Ayla samples=\d+ max=(4[5-9]|[5-9]\d|\d{3,})\."
+# Boss attack assets (2026-11-26): nothing is loaded synchronously between an attack's start and its release (packaged
+# builds log every synchronous load as FlushAsyncLoading), and an effect is never missing at the release.
+NO_RELEASE_LOAD = [(r"(?s)Boss attack MoltenBoulder(?:(?!PROJECTILE MoltenBoulder launched).)*FlushAsyncLoading", False),
+                   (r"released with an effect not loaded", False), (r"will not be used: its warning asset", False)]
 # Multiplayer cases whose remote player is not the default UPA Warden: (client hero, client script).
 MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
-             "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt")}
+             "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
+             "BossColdMP": ("Drakon", "boss_cold_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -304,13 +309,14 @@ CASES = {
         # Perfect dodge: the same Molten Boulder test as EnemyPower, as Ayla (protection is the shared frame's own).
         ("perfect dodge: a timed dodge protected, an early one not", "?Opponent=AI?Hero=Ayla?DevHeroes=1?Boss=QuarryBehemoth", "power_dodge.txt",
          [(r"PROJECTILE MoltenBoulder launched", 2), (r"Dodge arm \(\S+\): projectile lead=0\.\d+", 1),
-          (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 1), (r"Hero Ayla: body SK_Ayla applied", 1)]),
+          (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 1), (r"Hero Ayla: body SK_Ayla applied", 1)] + NO_RELEASE_LOAD),
         ("a whole Duel as Ayla, start to result", "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_match.txt",
          [(r"Duel round 1 ACTIVE", 1), (r"Duel round \d end winner=", True), (r"Duel match complete outcome=", 1),
           (r"Ensure condition failed", False)]),
     ],
     "CombatVis": [],  # multiplayer only: both players see each other's (and their own) attacks, guards and hits
     "CombatVisAyla": [],  # multiplayer only: the same with UPA Warden hosting and Ayla as the remote player
+    "BossColdMP": [],  # multiplayer only: a cold-loaded first boulder at a remote defender, who sees its warning and dodges it
     "AylaMP": [],  # multiplayer only: Ayla against a remote Ayla in Duel
     "AylaHorde": [],  # multiplayer only: a remote Ayla dies and comes back at the next wave
     "HazardMarks": [],  # multiplayer only: projectile lane and zone ground, threat on the opponent's screen, calm on the caster's
@@ -420,7 +426,16 @@ CASES = {
           (r"PROJECTILE MARK MoltenBoulder threat=1 lane=\d+", 3)]),  # F3: every boulder draws its lane
         ("Molten Boulder: a timed dodge is protected, an early dodge is not", "?Opponent=AI?Hero=Drakon?DevHeroes=1?Boss=QuarryBehemoth", "power_dodge.txt",
          [(r"PROJECTILE MoltenBoulder launched", 2), (r"Dodge arm \(\S+\): projectile lead=0\.\d+", 1),
-          (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 1)]),
+          (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 1)] + NO_RELEASE_LOAD),
+        # Cold load: assets reloaded and held back 2 s; a forced boulder waits, then runs in full (2026-11-26). A reload
+        # held 5 s with an attack pending, and the boss killed meanwhile: nothing more is released.
+        ("cold load: the first boulder waits for its assets; boss death while loading", "?Opponent=AI?Hero=Drakon?DevHeroes=1?Boss=QuarryBehemoth",
+         "boss_coldload.txt",
+         [(r"BOSS attack assets requested on BP_Boss\S+ \(authority\)", 3),
+          (r"(?s)readiness held 2\.0s.*BOSS holds its attack until.*BOSS attack assets ready on BP_Boss\S+ \(authority\).*Boss attack MoltenBoulder", True),
+          (r"PROJECTILE MoltenBoulder launched by BP_Boss\S+", 2), (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 2),
+          (r"(?s)readiness held 5\.0s.*Boss DEFEATED", True), (r"(?s)readiness held 5\.0s.*PROJECTILE MoltenBoulder launched", False)]
+         + NO_RELEASE_LOAD),
         # A frame stall that jumps the attack clock over a release window delays the attack but never erases it.
         ("frame stall across a release: boulder and zone still delivered once", "?Opponent=AI?Hero=Drakon?DevHeroes=1?Boss=QuarryBehemoth", "boss_stall.txt",
          [(r"Boss MoltenBoulder window 0 crossed in one frame", 1), (r"PROJECTILE MoltenBoulder launched by BP_Boss\S+", 1),
@@ -448,6 +463,7 @@ MP = {
 # Multiplayer for statuses: host hero, host script, host-log checks, client-log checks (the remote player's own view).
 MP_URL = {
     "StatusHUDHorde": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
+    "BossColdMP": QUARRY + "?Defender=Remote?Boss=QuarryBehemoth",
     "StatusHUDStory": "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story",
     "HazardCoop": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
     "AylaHorde": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
@@ -467,6 +483,16 @@ FX_BURST_CHECKS = [(r"FX BURST %s on " % s, 1) for s in ("Stunned", "Frozen", "C
 
 MP_STATUS = {
     "CombatVis": ("UPAWarden", "mp_combatvis_host.txt", VIS_HOST, VIS_CLIENT),
+    # Boss attack assets with a remote defender: the server holds the cold first boulder until its assets are ready and
+    # throws three in full; the defender's screen has the assets ready, draws every boulder's warning lane, and the
+    # first (cold) boulder is perfect-dodged.
+    "BossColdMP": ("Drakon", "boss_cold_mp_host.txt",
+                   [(r"(?s)BOSS holds its attack until.*BOSS attack assets ready on BP_Boss\S+ \(authority\).*Boss attack MoltenBoulder", True),
+                    (r"PROJECTILE MoltenBoulder launched by BP_Boss\S+", 3),
+                    (r"(?s)readiness held 2\.0s.*?PROJECTILE MoltenBoulder launched(?:(?!Boss attack MoltenBoulder).)*perfect-dodged by BP_Player", True)]
+                   + NO_RELEASE_LOAD,
+                   [(r"BOSS attack assets ready on BP_Boss\S+ \(remote\)", True), (r"PROJECTILE MARK MoltenBoulder threat=1 lane=\d+", 3),
+                    (r"released with an effect not loaded", False)]),
     "CombatVisAyla": ("UPAWarden", "mp_combatvis_host.txt", VIS_HOST + [(r"BODY LAYER BP_Player\S+: Montage_SwordCombo -> own clip", True)],
                       VIS_CLIENT + [(r"BODY LAYER BP_Player\S+: Montage_SwordCombo -> own clip AS_Ayla_Triple_Combo_Attack_InPlace", True),
                                     (r"BODY LAYER BP_Player\S+: Montage_Shield_Block -> own clip AS_Ayla_Block5", True)]),

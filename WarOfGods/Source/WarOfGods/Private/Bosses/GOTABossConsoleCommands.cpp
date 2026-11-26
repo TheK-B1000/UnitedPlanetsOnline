@@ -54,14 +54,21 @@ namespace GOTABossTest
 				}
 			}
 		}
+		// A living boss first: a defeated one stays in the world for a while, and a test that spawns a second boss means
+		// the new one.
+		UGOTABossComponent* Defeated = nullptr;
 		for (TActorIterator<APawn> It(World); It; ++It)
 		{
 			if (UGOTABossComponent* Comp = It->FindComponentByClass<UGOTABossComponent>())
 			{
-				return Comp;
+				if (!UGOTACombatantObserver::IsCombatantDefeated(*It))
+				{
+					return Comp;
+				}
+				Defeated = Defeated ? Defeated : Comp;
 			}
 		}
-		return nullptr;
+		return Defeated;
 	}
 
 	static APawn* LocalOrFirstPlayer()
@@ -292,6 +299,16 @@ namespace GOTABossTest
 	static FAutoConsoleCommand CmdSpawn(TEXT("gota.Boss.Spawn"), TEXT("Server: spawn BP_Boss_<Id> with DA_Boss_<Id> near the local player."), FConsoleCommandWithArgsDelegate::CreateStatic(&Spawn));
 	static FAutoConsoleCommand CmdHeal(TEXT("gota.Test.Heal"), TEXT("Heal a duel fighter: <slot> <amount>."), FConsoleCommandWithArgsDelegate::CreateStatic(&Heal));
 	static FAutoConsoleCommand CmdDump(TEXT("gota.Boss.Dump"), TEXT("Log boss state."), FConsoleCommandWithArgsDelegate::CreateStatic(&Dump));
+	static void ReloadAssets(const TArray<FString>& Args)
+	{
+		if (UGOTABossComponent* B = Boss())
+		{
+			const float Hold = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f;
+			B->DebugReloadAttackAssets(Hold);
+			UE_LOG(LogGOTABossTest, Log, TEXT("BOSS reload attack assets, readiness held %.1fs after the load"), Hold);
+		}
+	}
+	static FAutoConsoleCommand CmdReloadAssets(TEXT("gota.Boss.ReloadAttackAssets"), TEXT("Cold-load test: forget the boss's attack-asset readiness and load them again; [hold seconds] holds readiness back after the load, like a slow disk."), FConsoleCommandWithArgsDelegate::CreateStatic(&ReloadAssets));
 	static FAutoConsoleCommand CmdAttack(TEXT("gota.Boss.Attack"), TEXT("Force the boss's next attack: <AttackId>."), FConsoleCommandWithArgsDelegate::CreateStatic(&Attack));
 	static FAutoConsoleCommand CmdAI(TEXT("gota.Boss.AI"), TEXT("Boss brain on/off: 1|0."), FConsoleCommandWithArgsDelegate::CreateStatic(&AI));
 	static FAutoConsoleCommand CmdIntroRetarget(TEXT("gota.Boss.IntroRetarget"), TEXT("During a boss intro: near <distance> | lost."), FConsoleCommandWithArgsDelegate::CreateStatic(&IntroRetarget));

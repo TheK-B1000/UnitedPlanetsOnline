@@ -1,0 +1,28 @@
+# Boss attack assets, cold load with a remote defender (Duel ?Defender=Remote): the boss's release assets are loaded
+# again (held 2 s after the load) and the first boulder is forced at once; the boss waits, then throws it in full at the
+# remote player, whose screen must have the assets ready and draw the warning lane. Two more throws follow.
+# The host only spectates (Defender=Remote), so waitplayers never counts two: a short cap, then time for the join.
+waitplayers 2 30
+wait 10
+gota.Boss.Skip
+gota.Boss.AI 2
+wait 5
+gota.Test.Heal 0 400
+gota.Boss.PlaceOnAttack 0 800 0
+wait 0.4
+gota.Boss.ReloadAttackAssets 2
+gota.Boss.Attack MoltenBoulder
+wait 6
+gota.Test.Heal 0 400
+gota.Boss.PlaceTarget 800 0
+wait 0.4
+gota.Boss.Attack MoltenBoulder
+wait 5
+gota.Test.Heal 0 400
+gota.Boss.PlaceTarget 800 0
+wait 0.4
+gota.Boss.Attack MoltenBoulder
+wait 5
+gota.Boss.Dump
+wait 20
+quit

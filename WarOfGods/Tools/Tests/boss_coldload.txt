@@ -1,0 +1,26 @@
+# Boss attack assets, cold load (2026-11-26). The boss's release assets are loaded again and held back 2 s after the
+# load, as a slow disk would; a Molten Boulder forced at once must wait (no attack starts), then run in full: telegraph,
+# wind-up and release unchanged, with nothing loaded synchronously at the release. A second throw follows normally.
+# Then a reload held 5 s with a forced attack pending, and the boss is killed while it waits: nothing is released.
+r.MotionBlurQuality 0
+wait 4
+gota.Boss.Skip
+gota.Boss.AI 2
+wait 3
+gota.Test.Heal 0 300
+gota.Boss.PlaceOnAttack 0 800 0
+gota.Boss.ReloadAttackAssets 2
+gota.Boss.Attack MoltenBoulder
+wait 5
+gota.Test.Heal 0 300
+gota.Boss.PlaceTarget 800 0
+gota.Boss.Attack MoltenBoulder
+wait 4
+gota.Test.Heal 0 300
+gota.Boss.ReloadAttackAssets 5
+gota.Boss.Attack MoltenBoulder
+wait 1
+gota.Duel.Hurt 1 99999
+wait 7
+gota.Boss.Dump
+quit

@@ -1,0 +1,5 @@
+# Remote side of boss_cold_mp_host: dodge each boulder when it is 0.30 s away (as e_dodge_client).
+wait 3
+gota.Net.DodgeProjectile 200 0.30
+wait 200
+quit

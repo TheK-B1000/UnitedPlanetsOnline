@@ -50,6 +50,11 @@ public:
 
 	/** Server: stop now, deal nothing more. Clients keep the actor just long enough to receive the last impact. */
 	void Expire(const TCHAR* Why);
+
+	/** Assets every delivery may draw on any screen (the ground warning mark, ground flames), for callers that preload
+	 *  what an attack will show so nothing loads synchronously at its release. WarningMark is the one a warning needs. */
+	static FSoftObjectPath WarningMarkAsset();
+	static void AddPresentationAssets(TArray<FSoftObjectPath>& Out);
 	bool HasExpired() const { return bExpired; }
 
 	FGOTAEffectPayload Payload;

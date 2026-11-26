@@ -3,7 +3,10 @@
 #include "Bosses/GOTABossComponent.h"
 #include "Abilities/GAS/GOTAAbilitySystemComponent.h"
 #include "Abilities/GAS/GOTAEffectDelivery.h"
+#include "Abilities/GAS/GOTAElements.h"
 #include "Abilities/GAS/GOTAGameplayTags.h"
+#include "Engine/AssetManager.h"
+#include "Engine/StreamableManager.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -121,6 +124,11 @@ void UGOTABossComponent::EndPlay(const EEndPlayReason::Type Reason)
 		IntroCamera->Destroy();
 		IntroCamera = nullptr;
 	}
+	if (AttackAssetsHandle.IsValid())
+	{
+		AttackAssetsHandle->CancelHandle(); // a boss removed while its assets load (death, match reset) leaves nothing pending
+		AttackAssetsHandle.Reset();
+	}
 	Super::EndPlay(Reason);
 }
 
@@ -207,6 +215,7 @@ void UGOTABossComponent::ApplyBody()
 	}
 	Preloaded.Add(Def->RoarSound.LoadSynchronous());
 	Preloaded.Add(Def->PhaseTwoFX.LoadSynchronous());
+	RequestAttackAssets(Def);
 	UE_LOG(LogGOTABoss, Log, TEXT("Boss body %s on %s (anim %s, capsule %.0f/%.0f, %s)"), *GetNameSafe(MeshAsset), *GetNameSafe(Char), *GetNameSafe(AnimClass),
 		Def->CapsuleRadius, Def->CapsuleHalfHeight, Char->HasAuthority() ? TEXT("authority") : TEXT("remote"));
 }
@@ -470,11 +479,41 @@ bool UGOTABossComponent::ChooseAttack(APawn* Target, double Now)
 	APawn* Owner = Cast<APawn>(GetOwner());
 	const float Dist = FVector::Dist2D(Target->GetActorLocation(), Owner->GetActorLocation());
 	const bool bSight = HasLineOfSight(Owner, Target); // never attack through walls
+	// No attack starts before what it shows at release is loaded: its telegraph, wind-up and dodge window then run in
+	// full, and the release never loads anything synchronously. A forced (test) attack waits too, then starts.
+	if (!bAttackAssetsReady)
+	{
+		static constexpr double TimeLimitSeconds = 10.0;
+		if (AttackAssetsRequestedAt >= 0.0 && FPlatformTime::Seconds() - AttackAssetsRequestedAt >= TimeLimitSeconds
+			&& FPlatformTime::Seconds() >= AttackAssetsHoldUntil)
+		{
+			FinishAttackAssets(true);
+		}
+		else
+		{
+			if (!bAttackAssetsWaitLogged)
+			{
+				bAttackAssetsWaitLogged = true;
+				UE_LOG(LogGOTABoss, Log, TEXT("BOSS holds its attack until its attack assets are loaded (%.0f ms so far)"),
+					AttackAssetsRequestedAt >= 0.0 ? (FPlatformTime::Seconds() - AttackAssetsRequestedAt) * 1000.0 : 0.0);
+			}
+			return false;
+		}
+	}
 	int32 Best = INDEX_NONE;
 	float BestScore = 0.f;
 	for (int32 i = 0; i < Def->Attacks.Num(); ++i)
 	{
 		const FGOTABossAttack& A = Def->Attacks[i];
+		if (AttackAssetsMissing.Contains(i))
+		{
+			if (A.AttackId == ForcedAttack)
+			{
+				UE_LOG(LogGOTABoss, Warning, TEXT("BOSS forced attack %s not used: its warning asset did not load"), *A.AttackId.ToString());
+				ForcedAttack = NAME_None;
+			}
+			continue;
+		}
 		if (!ForcedAttack.IsNone())
 		{
 			if (A.AttackId == ForcedAttack)
@@ -787,16 +826,24 @@ void UGOTABossComponent::ResolveWindow(const FGOTABossAttack& A, const FGOTABoss
 		Payload.Damage = Win.Damage;
 		Payload.bCanBeBlocked = A.bCanBeBlocked;
 		Payload.HitResponse = A.HitResponse;
+		// Loaded before the attack was chosen (RequestAttackAssets): Get() only, never a synchronous load here.
+		UParticleSystem* BodyFX = A.PowerFX.Get();
+		UParticleSystem* HitFX = A.ImpactFX.Get();
+		if ((!BodyFX && !A.PowerFX.IsNull()) || (!HitFX && !A.ImpactFX.IsNull()))
+		{
+			UE_LOG(LogGOTABoss, Warning, TEXT("BOSS %s released with an effect not loaded (%s%s): drawn without it, no synchronous load"),
+				*A.AttackId.ToString(), BodyFX || A.PowerFX.IsNull() ? TEXT("") : TEXT("body "), HitFX || A.ImpactFX.IsNull() ? TEXT("") : TEXT("impact"));
+		}
 		if (A.Kind == EGOTABossAttackKind::Projectile)
 		{
 			const FVector From = Char->GetActorLocation() + Char->GetActorForwardVector() * (Char->GetCapsuleComponent()->GetScaledCapsuleRadius() + 60.f) + FVector(0.f, 0.f, 40.f);
 			GOTAGAS::FireProjectile(Char, From, Target->GetActorLocation() - From, Payload, A.ProjectileSpeed, A.ProjectileRadius, A.ProjectileRange,
-				A.PowerFX.LoadSynchronous(), A.ImpactFX.LoadSynchronous(), A.FXScale);
+				BodyFX, HitFX, A.FXScale);
 		}
 		else
 		{
-			GOTAGAS::SpawnZone(Char, Target->GetActorLocation(), Payload, A.ZoneRadius, A.ZoneSeconds, A.ZoneInterval, A.PowerFX.LoadSynchronous(), A.FXScale,
-				A.ImpactFX.LoadSynchronous(), A.ZoneArmDelay);
+			GOTAGAS::SpawnZone(Char, Target->GetActorLocation(), Payload, A.ZoneRadius, A.ZoneSeconds, A.ZoneInterval, BodyFX, A.FXScale,
+				HitFX, A.ZoneArmDelay);
 		}
 		break;
 	}
@@ -1404,6 +1451,111 @@ void UGOTABossComponent::Multicast_Cue_Implementation(uint8 Cue, const FText& Te
 				}
 			}
 		}
+	}
+}
+
+void UGOTABossComponent::RequestAttackAssets(const UGOTABossDefinition* Def)
+{
+	bAttackAssetsReady = false;
+	bAttackAssetsWaitLogged = false;
+	AttackAssetsMissing.Reset();
+	if (AttackAssetsHandle.IsValid())
+	{
+		AttackAssetsHandle->CancelHandle();
+		AttackAssetsHandle.Reset();
+	}
+	TArray<FSoftObjectPath> Paths;
+	for (const FGOTABossAttack& A : Def->Attacks)
+	{
+		if (!A.PowerFX.IsNull())
+		{
+			Paths.AddUnique(A.PowerFX.ToSoftObjectPath());
+		}
+		if (!A.ImpactFX.IsNull())
+		{
+			Paths.AddUnique(A.ImpactFX.ToSoftObjectPath());
+		}
+		if (const FGOTAElementDef* Element = UGOTAElementSettings::Find(A.Power.Element); Element && !Element->StatusFX.IsNull())
+		{
+			Paths.AddUnique(Element->StatusFX.ToSoftObjectPath()); // the status its hit puts on the victim (burn flames)
+		}
+	}
+	AGOTAEffectDelivery::AddPresentationAssets(Paths);
+	AttackAssetsRequestedAt = FPlatformTime::Seconds();
+	TWeakObjectPtr<UGOTABossComponent> WeakThis(this);
+	AttackAssetsHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths,
+		FStreamableDelegate::CreateWeakLambda(this, [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->OnAttackAssetsLoaded(); } }),
+		FStreamableManager::AsyncLoadHighPriority);
+	UE_LOG(LogGOTABoss, Log, TEXT("BOSS attack assets requested on %s (%s): %d assets, loaded in the background"), *GetNameSafe(GetOwner()),
+		GetOwner() && GetOwner()->HasAuthority() ? TEXT("authority") : TEXT("remote"), Paths.Num());
+	if (!AttackAssetsHandle.IsValid())
+	{
+		FinishAttackAssets(false); // nothing to load, or the request failed: judged on what is in memory
+	}
+	else if (AttackAssetsHandle->HasLoadCompleted())
+	{
+		OnAttackAssetsLoaded();
+	}
+}
+
+void UGOTABossComponent::OnAttackAssetsLoaded()
+{
+	if (bAttackAssetsReady)
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() < AttackAssetsHoldUntil)
+	{
+		// Test hook only: a slow load simulated after the real one completed.
+		TWeakObjectPtr<UGOTABossComponent> WeakThis(this);
+		FTimerHandle H;
+		GetWorld()->GetTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->OnAttackAssetsLoaded(); } }),
+			static_cast<float>(AttackAssetsHoldUntil - FPlatformTime::Seconds()) + 0.01f, false);
+		return;
+	}
+	FinishAttackAssets(false);
+}
+
+void UGOTABossComponent::FinishAttackAssets(bool bTimedOut)
+{
+	if (bAttackAssetsReady)
+	{
+		return;
+	}
+	bAttackAssetsReady = true;
+	const UGOTABossDefinition* Def = Definition.Get();
+	const bool bMarkLoaded = AGOTAEffectDelivery::WarningMarkAsset().ResolveObject() != nullptr;
+	if (Def)
+	{
+		for (int32 i = 0; i < Def->Attacks.Num(); ++i)
+		{
+			const FGOTABossAttack& A = Def->Attacks[i];
+			const bool bDelivered = A.Kind == EGOTABossAttackKind::Projectile || A.Kind == EGOTABossAttackKind::Hazard;
+			// Warning-critical: what the player sees coming (the projectile or zone effect, the ground mark).
+			if (bDelivered && ((!A.PowerFX.IsNull() && !A.PowerFX.Get()) || !bMarkLoaded))
+			{
+				AttackAssetsMissing.Add(i);
+				UE_LOG(LogGOTABoss, Error, TEXT("BOSS attack %s will not be used: its warning asset (%s) did not load%s"), *A.AttackId.ToString(),
+					!bMarkLoaded ? *AGOTAEffectDelivery::WarningMarkAsset().ToString() : *A.PowerFX.ToString(), bTimedOut ? TEXT(" in time") : TEXT(""));
+			}
+			else if (!A.ImpactFX.IsNull() && !A.ImpactFX.Get())
+			{
+				UE_LOG(LogGOTABoss, Warning, TEXT("BOSS attack %s: impact effect %s did not load (cosmetic; the attack is unchanged)"), *A.AttackId.ToString(),
+					*A.ImpactFX.ToString());
+			}
+		}
+	}
+	UE_LOG(LogGOTABoss, Log, TEXT("BOSS attack assets ready on %s (%s) after %.0f ms%s, %d attack(s) unusable"), *GetNameSafe(GetOwner()),
+		GetOwner() && GetOwner()->HasAuthority() ? TEXT("authority") : TEXT("remote"), (FPlatformTime::Seconds() - AttackAssetsRequestedAt) * 1000.0,
+		bTimedOut ? TEXT(" (time limit reached)") : TEXT(""), AttackAssetsMissing.Num());
+}
+
+void UGOTABossComponent::DebugReloadAttackAssets(float HoldSeconds)
+{
+	if (const UGOTABossDefinition* Def = Definition.Get())
+	{
+		AttackAssetsHoldUntil = FPlatformTime::Seconds() + FMath::Max(0.f, HoldSeconds);
+		RequestAttackAssets(Def);
 	}
 }
 
