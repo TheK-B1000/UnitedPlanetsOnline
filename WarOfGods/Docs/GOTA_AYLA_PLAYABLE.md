@@ -88,6 +88,24 @@ Regression cases in `Tools/GOTA_AbilityRegression.py`, all in the editor. The pa
 
 The clean-machine full suite (`GOTA_MULTIPLAYER_COMBAT_ANIMATION.md`) included every Ayla case above: none failed.
 
+### Checkpoint certification (2026-11-25 to 26)
+
+Final game code `dae0804` (stance fix on top of `7e55756`). Test scripts and harness up to `021b0e1`; they are test tools only and not part of the package. Every timing-sensitive case ran behind the resource gate (`Tools/GOTA_ResourceHealth.py`), because another project's local LLM workload shared the PC. First passes and reruns are kept apart. DEFERRED means not run: neither a pass nor a failure.
+
+| Run | Code | Result | Notes |
+|---|---|---|---|
+| Editor first pass | `7e55756` | 81 passed, 5 failed, 4 inconclusive | Started before the gate; the run went from about 50 fps to 2-5 fps at about 11:55. Resource conditions for the failures are unknown (not measured). Kept as recorded |
+| Packaged first pass, `AYLA_CP2_7e55756` | `7e55756` | 89 passed, 1 failed | Quiet. The failure is a **real, pre-existing defect**: Molten Boulder's first launch loads an asset synchronously (`FlushAsyncLoading`), once about 410 ms (normally about 12 ms), so the boulder landed before the dodge. Separate fix approved |
+| 4 packaged visibility sessions | `7e55756` | Every player saw every fighter's attacks, guards and hits; 0 duplicate starts | Found a stance reversal under latency, fixed in `dae0804` |
+| Editor first pass | `dae0804` | **88 passed, 1 failed, 1 deferred** | Failure: AylaHorde test setup (the host was defeated before the client joined, so the match ended). Deferred: CombatVis (60 min wait during LLM load) |
+| Editor reruns | `dae0804` | CombatVis pass; AylaHorde pass (healing on throughout, so not counted as respawn evidence) | |
+| Packaged first pass, `AYLA_CP2_dae0804` | `dae0804` | **88 passed, 0 failed, 2 deferred** | The 2 deferred cases (GaleRush) waited out the LLM load; the rest ran quiet. This run's Ayla perfect dodge passed; the boulder stall is intermittent and still a defect |
+| Packaged rerun of the deferred group | `dae0804` | GaleRush 4/4 pass | Quiet |
+| 4 packaged visibility sessions | `dae0804` | All quiet, all processes exited by themselves. Clients saw every other fighter's combos, guards and hits, plus their own; Ayla's own clips on her screen and on others'. **0 duplicate starts; every stance correction was 0 -> 2 (no reversal)** | Duel UPA Warden and Duel Ayla client at 120 +/- 30 ms and 5% loss; three-player Story with a late joiner, and lagged |
+| Unaided death and respawn (AylaHorde, revised) | `dae0804` | **Pass in the editor and packaged** | Healing off ("NET sustain off") and the match still running (`ended=0`) before the remote Ayla's death; death clip; respawned at the next wave; the respawned fighter's attack reached the server and showed her clip |
+
+**Certified:** Ayla is playable and selectable, with her own clips, in single player and in multiplayer (host, owning client and remote observers), on game code `dae0804`, in the editor and packaged.
+
 **Her guard check cannot hide a wrong clip.** Under load, an AI hit landing in the same frame as her block replaced the block montage with the block reaction, and the guard check was briefly loosened to accept either clip. It is now strict. The script first raises a quiet guard with nothing incoming, so there is no race. The check then requires `Montage_Shield_Block -> own clip AS_Ayla_Block5 (upper body)`. It fails on any line mapping the block to another Ayla clip, or the block reaction to anything but `Sword_Parry`.
 
 ## Known limits
@@ -95,6 +113,8 @@ The clean-machine full suite (`GOTA_MULTIPLAYER_COMBAT_ANIMATION.md`) included e
 - **Remote combat animation.** Found during this checkpoint: clients saw no player's combat montages, for every hero. Fixed separately in `3c1ec50` (`GOTA_MULTIPLAYER_COMBAT_ANIMATION.md`). Ayla's own clips now show on every client.
 - **Her visible hands are 70 to 110 cm from the hidden frame's hands during her own clips.** Nothing is held, so nothing depends on it. A weapon-holding hero would need her retargeted pose instead.
 - **Untested combat clips.** Grip and Throw Down, Axe Spin Attack and Double Combo are mapped for an AI-controlled Ayla, with proportional timing (no hit pinning yet).
-- **Dodge.** Her body shows locomotion during the dodge, not a dodge clip (Stand Dodge is unused). The frame's dodge is movement, not a montage.
+- **Dodge.** Her body shows locomotion during the dodge, not a dodge clip. The frame's dodge is a teleport, not a montage. Stand Dodge as her dodge is the next checkpoint. `Quick_Step_and_Spin_Dodge` and Backflip stay unused imports.
+- **Molten Boulder first-use stall (every hero, pre-existing).** The boss loads the boulder's effect synchronously on its first launch; a slow load can make the first boulder undodgeable. Fix approved, as its own checkpoint.
+- **Engine startup crash, unresolved.** One editor start crashed in a DDC/Zen thread (`InheritedContext.cpp` assertion) under heavy machine load before any map loaded. Not reproduced since; not investigated on a quiet machine.
 - **Jump Attack** is missing from the Meshy export.
 - **No human has played her.** Feel, readability of her strikes and animation quality need a human eye.
