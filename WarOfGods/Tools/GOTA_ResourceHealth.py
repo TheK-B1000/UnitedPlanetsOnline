@@ -184,7 +184,7 @@ def snapshot(cpu=None):
             "top": top_txt, "busy": bool(reasons), "reasons": reasons, "text": text}
 
 
-def gate(policy="defer", max_wait=10800.0, label="", timeout_action="skip", log=print):
+def gate(policy="defer", max_wait=10800.0, label="", timeout_action="skip", log=print, quiet_seconds=None):
     """Before a timing-sensitive step. Returns {'run': bool, 'busy_start': bool, 'waited': s, 'outcome', 'reasons', 'text'}."""
     if policy == "off":
         return {"run": True, "busy_start": False, "waited": 0, "outcome": "unchecked", "reasons": [], "text": "not checked"}
@@ -211,9 +211,10 @@ def gate(policy="defer", max_wait=10800.0, label="", timeout_action="skip", log=
                 last_note = time.time()
             continue
         quiet_since = quiet_since or time.time()
-        if time.time() - quiet_since >= QUIET_SECONDS:  # quiet for a while, not a lull between another tool's jobs
+        need = QUIET_SECONDS if quiet_seconds is None else quiet_seconds
+        if time.time() - quiet_since >= need:  # quiet for a while, not a lull between another tool's jobs
             waited = time.time() - start
-            log("RESOURCES quiet for %.0f s after a %s wait: %s" % (QUIET_SECONDS, dur(waited), snap["text"]))
+            log("RESOURCES quiet for %.0f s after a %s wait: %s" % (need, dur(waited), snap["text"]))
             journal("gate", case=label, outcome="quiet-after-wait", waited=round(waited), **_ev(snap))
             return {"run": True, "busy_start": False, "waited": waited, "outcome": "quiet-after-wait", "reasons": [], "text": snap["text"]}
     waited = time.time() - start

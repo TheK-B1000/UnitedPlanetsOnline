@@ -36,7 +36,7 @@ QUARRY = "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.DuelGame
 AYLA_DRIFT_OK = r"BODYDRIFT BP_Player\S+ hero=Ayla samples=\d{2,} max=([0-9]|[1-3][0-9]|4[0-4])\.\d"
 AYLA_DRIFT_BAD = r"BODYDRIFT \S+ hero=Ayla samples=\d+ max=(4[5-9]|[5-9]\d|\d{3,})\."
 # Multiplayer cases whose remote player is not the default UPA Warden: (client hero, client script).
-MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_mp_client.txt"),
+MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
@@ -483,10 +483,16 @@ MP_STATUS = {
                 (r"BODY LAYER BP_Player\S+: Montage_SwordCombo -> own clip AS_Ayla_Triple_Combo_Attack_InPlace", True),
                 (r"BODY LAYER BP_Player\S+: Montage_Shield_Block -> own clip AS_Ayla_Block5", True),
                 (r"BODY LAYER BP_Player\S+: death clip AS_Ayla_Dead", 1), (AYLA_DRIFT_OK, True), (AYLA_DRIFT_BAD, False)]),
+    # Death and respawn without help: setup healing is off, and the match is still running, before the remote Ayla is
+    # defeated; she comes back at the next wave and her respawned fighter's attack reaches the server and shows her clip.
     "AylaHorde": ("Ayla", "ayla_horde_host.txt",
-                  [(r"Horde: respawned", True), (r"BODY LAYER BP_Player\S+: death clip AS_Ayla_Dead", True)],
+                  [(r"NET sustain off", True),
+                   (r"(?s)NET sustain off.*Horde Dump: players=2 started=1 ended=0 .*NET hurt \[1\]", True),  # match live at death
+                   (r"Horde: respawned", True), (r"BODY LAYER BP_Player\S+: death clip AS_Ayla_Dead", True),
+                   (r"(?s)Horde: respawned \S+ as (BP_Player_C_\d+)\b.*MREP send #\d+ Montage_SwordCombo on \1\b", True)],
                   [(r"BODY LAYER BP_Player\S+: death clip AS_Ayla_Dead", True),
                    (r"BODY LAYER BP_Player\S+: own set DA_AylaBodyAnimSet", (3, 9)),   # both pawns, then the respawned one
+                   (r"(?s)death clip AS_Ayla_Dead.*Montage_SwordCombo -> own clip AS_Ayla_Triple_Combo_Attack_InPlace", True),
                    (AYLA_DRIFT_BAD, False)]),
     "StatusFX": ("Drakon", "f_status_fx_mp_host.txt", FX_BURST_CHECKS, FX_BURST_CHECKS),
     # F3: each screen draws the host's deliveries itself. The caster's screen: calm, no lane. The opponent's: lane, amber
@@ -674,10 +680,13 @@ def main():
                     help="before each case: defer = wait for a quiet machine (default), warn = report only, off = no check "
                          "(CPU, GPU, video memory and RAM used by other programs; Tools/GOTA_ResourceHealth.py)")
     ap.add_argument("--resource-budget", type=float, default=float(os.environ.get("GOTA_RESOURCE_BUDGET", "10800")),
-                    help="total waiting for a quiet machine across the whole run (s, default 3 h); once spent, each "
-                         "remaining case is checked once and DEFERRED if the machine is busy")
-    ap.add_argument("--resource-wait", type=float, default=float(os.environ.get("GOTA_RESOURCE_WAIT", "3600")),
-                    help="longest wait before any one case (s, default 1 h), within the budget")
+                    help="suite-level readiness: the longest wait at the start for a quiet machine (s, default 3 h)")
+    ap.add_argument("--suite-quiet", type=float, default=float(os.environ.get("GOTA_SUITE_QUIET", "300")),
+                    help="how long the machine must stay quiet before the suite starts (s, default 5 min; a short lull "
+                         "between another tool's jobs does not count)")
+    ap.add_argument("--resource-wait", type=float, default=float(os.environ.get("GOTA_RESOURCE_WAIT", "300")),
+                    help="once started, the longest wait before any one case (s, default 5 min); if the machine is still "
+                         "busy the suite stops and every remaining case is DEFERRED")
     ap.add_argument("--resource-timeout", choices=("skip", "run"), default=os.environ.get("GOTA_RESOURCE_TIMEOUT", "skip"),
                     help="still busy at the limit: skip = do not run, report DEFERRED (default); run = run, busy start recorded")
     a = ap.parse_args()
@@ -701,29 +710,41 @@ def run_suite(a):
     fails = 0
     tally = {"PASS": 0, "FAIL": 0, "INCONCLUSIVE": 0, "DEFERRED": 0}
     checking = not a.check_only and a.resources != "off"
-    spent = [0.0]  # waiting so far; the budget caps the whole run, not each case
+    spent = [0.0]  # time spent waiting for a quiet machine
+    stopped = [None]  # set when the suite stops for resources: every later case is DEFERRED without another wait
     say = lambda m: (print(m), sys.stdout.flush())  # noqa: E731
     if checking:
         snap = RH.snapshot()
-        say("RESOURCES at start: %s (waiting budget %s, at most %s per case)" % (
-            snap["text"], RH.dur(a.resource_budget), RH.dur(a.resource_wait)))
+        say("RESOURCES at start: %s (readiness: up to %s for %s of quiet; then at most %s per case, or the suite stops)" % (
+            snap["text"], RH.dur(a.resource_budget), RH.dur(a.suite_quiet), RH.dur(a.resource_wait)))
         RH.journal("suite-start", mode=mode, args=" ".join(sys.argv[1:]), **RH._ev(snap))
+        if a.resources == "defer":
+            # One suite-level readiness wait instead of a long wait before every case.
+            ready = RH.gate(a.resources, a.resource_budget, "suite readiness", "skip", log=say, quiet_seconds=a.suite_quiet)
+            spent[0] += ready["waited"]
+            if not ready["run"]:
+                stopped[0] = "the machine never stayed quiet for %s within %s (%s)" % (
+                    RH.dur(a.suite_quiet), RH.dur(a.resource_budget), ", ".join(ready["reasons"]))
+                say("RESOURCES: suite NOT RUN -- " + stopped[0])
 
     def gate(label):
         if not checking:
             return {"run": True, "busy_start": False, "reasons": [], "outcome": "unchecked", "waited": 0}
-        allowed = max(0.0, min(a.resource_wait, a.resource_budget - spent[0]))
-        g = RH.gate(a.resources, allowed, label, a.resource_timeout, log=say)
+        if stopped[0]:
+            return {"run": False, "busy_start": True, "reasons": ["suite stopped: " + stopped[0]], "outcome": "suite-stopped",
+                    "waited": 0}
+        g = RH.gate(a.resources, a.resource_wait, label, a.resource_timeout, log=say)
         spent[0] += g["waited"]
-        if g["outcome"].startswith("timeout") and allowed <= 0:
-            g["reasons"] = g["reasons"] + ["waiting budget of %s spent" % RH.dur(a.resource_budget)]
+        if g["outcome"] == "timeout-deferred":
+            stopped[0] = "busy again before %s for over %s" % (label, RH.dur(a.resource_wait))
+            say("RESOURCES: suite STOPPED -- %s; this and every remaining case are DEFERRED" % stopped[0])
         return g
 
     def deferred(ability, name, g):
         tally["DEFERRED"] += 1
         RH.journal("case", case="%s: %s" % (ability, name), mode=mode, raw="NOT RUN", verdict="DEFERRED", gate=g["outcome"])
-        say("%-5s %-12s %-42s (not run: still busy after %s: %s)" % ("DEFERRED", ability, name, RH.dur(g["waited"]),
-                                                                           ", ".join(g["reasons"])))
+        say("%-5s %-12s %-42s (not run: %s)" % ("DEFERRED", ability, name, ", ".join(g["reasons"]) if g["outcome"] ==
+            "suite-stopped" else "still busy after %s: %s" % (RH.dur(g["waited"]), ", ".join(g["reasons"]))))
 
     def verdict_of(ability, name, ok, g, mon, texts, note=""):
         """PASS / FAIL / INCONCLUSIVE. INCONCLUSIVE needs measured contention; low fps alone stays FAIL (flagged)."""
@@ -847,7 +868,7 @@ def run_suite(a):
         tally["PASS"], tally["FAIL"], tally["INCONCLUSIVE"], tally["DEFERRED"])
     print("\n%s: %s -- %s" % (mode, "ALL PASS" if fails == 0 else "NOT CLEAN", summary))
     if checking:
-        print("RESOURCES: waited %s of the %s budget" % (RH.dur(spent[0]), RH.dur(a.resource_budget)))
+        print("RESOURCES: waited %s in all%s" % (RH.dur(spent[0]), "; suite stopped: " + stopped[0] if stopped[0] else ""))
         RH.journal("suite-end", mode=mode, waited=round(spent[0]), **tally)
     return fails
 

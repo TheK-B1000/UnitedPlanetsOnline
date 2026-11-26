@@ -1,0 +1,15 @@
+# Remote side of ayla_horde_host: the client logs its bodies and what each body shows as it changes (BODYWATCH), then,
+# after its Ayla has been defeated and has respawned at the next wave (about 12 s after joining), attacks through its own
+# input path to show the respawned fighter's controls and clips work. Body drift is measured on its own screen.
+wait 18
+gota.Test.Body
+gota.Test.BodyWatch 50
+gota.Test.BodyDrift 14
+wait 7
+gota.Net.LocalCall MeleeAttack
+wait 0.4
+gota.Net.LocalCall MeleeAttack
+wait 12
+gota.Test.Body
+wait 30
+quit
