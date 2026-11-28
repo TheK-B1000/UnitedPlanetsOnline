@@ -1,0 +1,14 @@
+# Ayla Checkpoint 3.1 (2026-11-28): real Blueprint attacks. She holds her guard against the champion: its blocked and
+# parried strikes pay fragments and expose it (Iron Sense); in Duel there are no detection marks.
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 180
+gota.Duel.Face 0
+gota.Iron.Regen off
+gota.Iron.Set 0
+gota.Net.Hold block 12
+wait 12.5
+gota.Iron.Dump
+gota.Duel.State 1
+quit

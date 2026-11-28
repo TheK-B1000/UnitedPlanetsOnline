@@ -187,4 +187,15 @@ public:
 	/** Minimum time between any two AI ability uses (anti-spam). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "AI")
 	float AIGlobalGap = 3.5f;
+
+	/** Ayla's iron fragments (UGOTAIronFragmentComponent): the cap, or 0 for a hero without them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hero")
+	int32 MaxIronFragments = 0;
+
+	/** Presentation of one orbiting fragment (temporary stand-in until final art). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hero")
+	TSoftObjectPtr<class UStaticMesh> IronFragmentMesh;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hero")
+	TSoftObjectPtr<class UMaterialInterface> IronFragmentMaterial;
 };

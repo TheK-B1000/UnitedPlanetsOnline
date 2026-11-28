@@ -1,0 +1,48 @@
+# Ayla Checkpoint 3.1 (2026-11-28): iron fragment rules, exact (champion frozen, regeneration paused). Each Note is a
+# defensive success reported through the real rules. Expected count after each line in the comments.
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600 1
+gota.Iron.Regen off
+gota.Iron.Set 0
+gota.Iron.Dump
+# block +1 (1); same attacker 0.5 s later refused; then blocks 1.6 s apart +1 (2), +1 (3); the 4th is the plain-block cap
+gota.Iron.Note block
+wait 0.5
+gota.Iron.Note block
+wait 1.6
+gota.Iron.Note block
+wait 1.6
+gota.Iron.Note block
+wait 1.6
+gota.Iron.Note block
+# parry +2 (5) is not capped; perfect dodge +2 is clamped to +1 (6); another parry: full; a self-report is never hostile
+wait 1.6
+gota.Iron.Note parry
+wait 1.6
+gota.Iron.Note dodge
+wait 1.6
+gota.Iron.Note parry
+gota.Iron.Note block self
+# spend 4 (2); spending 5 is refused; regeneration resumes 3 s after the spend, not before
+gota.Iron.Spend 4
+gota.Iron.Spend 5
+gota.Iron.Regen on
+wait 2
+gota.Iron.Dump
+wait 1.6
+gota.Iron.Dump
+# threat threshold: a blocked 3-damage C++ hit pays nothing; a blocked 8-damage hit pays
+gota.Iron.Regen off
+gota.Iron.Set 0
+wait 1.6
+gota.Net.Hold block 5
+wait 0.6
+gota.Iron.Hit 3
+wait 1.7
+gota.Iron.Hit 8
+wait 1
+gota.Iron.Dump
+wait 4
+quit

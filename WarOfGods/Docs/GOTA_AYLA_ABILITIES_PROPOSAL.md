@@ -221,6 +221,7 @@ Slots: passive Iron Sense; E Thousand Blades; R Living Arsenal; C Cybernetic Ove
 - **Server only.** The server decides every gain and spend. The client receives a replicated count and draws it.
 - **Cap.** 6.
 - **Only real threats pay.** A block, parry or perfect dodge earns fragments only against a hostile combatant's attack that would have dealt at least 5 damage before blocking. Allies, harmless and zero-damage hits earn nothing.
+  - **Blueprint attack exception (implemented in checkpoint 1, approved 2026-11-28).** A hit routed through C++ (`FGOTABlueprintCombat::ApplyDamage`) reports its amount, and anything below 5 is refused ("harmless"). A Blueprint melee attack reaches `OnBlocked` with no amount, so it is accepted as a real threat. That is only true because every Blueprint attack currently deals at least 5: slash 10, spin 10, combo 20, smash 25 and riposte 5 (`GOTA_COMBAT_TUNING.md`). **If a Blueprint attack is ever added or retuned below 5 damage, this exception becomes wrong and would pay fragments for a harmless hit.** In that case, report the amount to C++ (for example through `ApplyDamage`) or refuse that attack by name in `UGOTAIronFragmentComponent::NoteDefense`, and add a regression case for it. The code comment at that check repeats this warning.
 - **Per attacker.** At most one fragment from the same attacker every 1.5 s, so a fast multi-hit or a stream of weak hits can't farm.
 - **Blocking alone is capped.** Plain blocks earn at most 3 fragments in any 10 s. Parries and perfect dodges, which need timing, are limited only by the per-attacker rule.
 - **No self-feeding.** Her own deliveries, zones and reflections never earn fragments.
@@ -239,3 +240,37 @@ The form is read on the server from the block state it already has, when the abi
 6. Iron Dominion as the ultimate (recommended), or its non-ultimate version.
 7. Iron Sense detection in PvP, or PvE only.
 8. The proposed numbers, as starting points for playtesting.
+
+## Implementation progress
+
+### Checkpoint 1: iron fragments and Iron Sense (verified 2026-11-28)
+
+Code: `UGOTAIronFragmentComponent` (`Source/WarOfGods/{Public,Private}/Abilities/GOTAIronFragmentComponent.*`), added by the server to a fighter whose ability set has `MaxIronFragments > 0` (Ayla: 6). Defensive successes are reported from `UGOTADuelFighterComponent` (`HandleBlocked` for block and parry, the perfect-dodge resolve). Exposure uses the existing `Vulnerable` status through `ApplyStatusTo`, so immunity, refresh and the overlay everyone sees all apply. The C++ hit amount comes from `FGOTABlueprintCombat::GetInFlightHitAmount`; the Blueprint attack exception is documented under the fragment safeguards above.
+
+Temporary stand-ins (to replace with final art): the orbiting fragments are `/Engine/BasicShapes/Cone` with `BasicShapeMaterial`, and the HUD shows plain pips with `IRON n/6`. Both are drawn from the replicated count, on every peer. Ayla's ability set (`DA_AbilitySet_Ayla`) has no abilities yet.
+
+Test commands (non-shipping): `gota.Iron.Dump`, `gota.Iron.Set`, `gota.Iron.Spend`, `gota.Iron.Note <block|parry|dodge> [self]`, `gota.Iron.Hit <amount>`, `gota.Iron.Regen on|off`.
+
+Verification, editor, `--only AylaIron,AylaIronMP,Ayla,AylaDodgeMP`:
+
+| Run | Result | Notes |
+|---|---|---|
+| 1 | 1 passed, 13 deferred (not run) | Ollama held the GPU at 95%; the gate stopped the suite |
+| 2 (first full pass) | 13 passed, 1 failed | The rules case: `gota.Iron.Regen off` did not pause regeneration and `on` did not resume it. Cause: a stale editor binary (built before the final regeneration code). No source change; rebuilt |
+| 3 (rebuilt, final code) | **14 passed**, 0 failed, 0 inconclusive, 0 deferred | GPU 0% throughout, no waiting. Logs `Saved/AbilityRegression/iron_ed3` |
+
+Run 2's passes ran on the stale binary, so they are not counted as evidence; run 3 is the certification.
+
+What run 3 shows:
+
+- Exact rules (champion frozen, regeneration paused): block +1; the same attacker 0.5 s later refused; the plain-block cap at 3 in 10 s; parry +2 not capped; a perfect dodge clamped at 6/6; "full"; her own report refused as not hostile; spend 4, then 5 refused; regeneration off pauses it, on resumes it 3 s after the spend (2/6 at +2 s, 3/6 after); a blocked 3-damage C++ hit refused as harmless, an 8-damage one paid. Exactly 8 exposures at x0.15 for 3 s.
+- Real blocks against the AI champion pay and expose it; Duel draws no marks.
+- Another hero (UPA Warden) gets no component and no Iron Sense.
+- Horde marks enemies within 12 m (0, 1, then 2 as they arrive); Story allows the sense.
+- Multiplayer: the server pays a remote Ayla's block (+1) and parry (+2) against the host and exposes the host; her client shows 1/6 then 3/6 and draws no marks in Duel.
+- The existing Ayla cases (clips, dodges, Stand Dodge, a whole Duel, multiplayer dodge) still pass.
+
+### Checkpoint 2 pre-check: block and ability input
+
+- Ability keys (E/R/C/V and the D-pad) are bound in C++ (`UGOTAHeroAbilityComponent::TryBindLocalInput`); the Blueprint does not gate them. The server's `Busy` refusal means only "another ability is active", so blocking never refuses a cast today.
+- A cast sets the Blueprint's `Attacking` true and `CanMove` false until it finishes, and plays the cast clip on the visible body slot. Whether that drops a held block is measured by `Tools/Tests/probe_block_cast.txt` (one `StartBlock`, then a self-guard cast, sampling `IsBlocking` and the parry window) before the Perimeter is built.

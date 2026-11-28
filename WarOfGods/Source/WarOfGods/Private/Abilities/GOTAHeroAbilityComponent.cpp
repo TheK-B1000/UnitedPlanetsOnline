@@ -8,6 +8,7 @@
 #include "Abilities/GAS/GOTAStatusEffects.h"
 #include "Abilities/GAS/GOTAGameplayTags.h"
 #include "Abilities/GOTAAbilityTypes.h"
+#include "Abilities/GOTAIronFragmentComponent.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
@@ -147,6 +148,8 @@ void UGOTAHeroAbilityComponent::LoadAbilitySet()
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
 		CooldownEnd.Init(0.f, GetNumAbilities());
+		// Ayla's iron fragments come with her set (nothing for a set without them).
+		UGOTAIronFragmentComponent::ApplyForSet(Cast<APawn>(GetOwner()), AbilitySet);
 	}
 	// Preload presentation so the first cast doesn't hitch, and keep it referenced (soft pointers
 	// alone don't stop garbage collection from unloading the assets again).

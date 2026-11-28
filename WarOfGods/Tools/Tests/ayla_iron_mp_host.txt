@@ -1,0 +1,17 @@
+# Ayla Checkpoint 3.1 multiplayer (2026-11-28): host Ayla attacks the remote Ayla, who guards. The server pays the
+# remote her fragments and exposes the host; the remote sees her own count.
+waitplayers 2 120
+gota.Iron.Regen off
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.Place 160
+gota.Duel.Face 0
+wait 6
+gota.Duel.Call 0 MeleeAttack
+wait 4
+gota.Duel.Face 0
+gota.Duel.Call 0 MeleeAttack
+wait 4
+gota.Iron.Dump
+wait 30
+quit

@@ -15,6 +15,7 @@
 #include "Abilities/GAS/GOTAGameplayTags.h"
 #include "Abilities/GOTAHeroAbilityComponent.h"
 #include "Abilities/GOTAAbilityTypes.h"
+#include "Abilities/GOTAIronFragmentComponent.h"
 #include "Bosses/GOTABossComponent.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -198,6 +199,25 @@ bool FGOTABlueprintCombat::Call(UObject* Obj, FName Function, UObject* Target, c
 	return true;
 }
 
+namespace
+{
+	/** The C++ hit currently inside a victim's TakeDamage (innermost first; calls can nest through Blueprint events). */
+	struct FInFlightHit { const AActor* Victim; float Amount; };
+	TArray<FInFlightHit> GInFlightHits;
+}
+
+float FGOTABlueprintCombat::GetInFlightHitAmount(const AActor* Victim)
+{
+	for (int32 i = GInFlightHits.Num() - 1; i >= 0; --i)
+	{
+		if (GInFlightHits[i].Victim == Victim)
+		{
+			return GInFlightHits[i].Amount;
+		}
+	}
+	return -1.f;
+}
+
 bool FGOTABlueprintCombat::ApplyDamage(AActor* Victim, AActor* Causer, float Amount, bool bCanBeBlocked, bool bCanBeParried, const FString& Response,
 	bool bForceInterrupt, bool bApplyIncoming)
 {
@@ -287,7 +307,9 @@ bool FGOTABlueprintCombat::ApplyDamage(AActor* Victim, AActor* Causer, float Amo
 			WasDamagedProp = B;
 		}
 	}
+	GInFlightHits.Add({ Victim, Amount });
 	DS->ProcessEvent(Fn, Params);
+	GInFlightHits.Pop();
 	const bool bDamaged = WasDamagedProp ? WasDamagedProp->GetPropertyValue_InContainer(Params) : true;
 	Fn->DestroyStruct(Params);
 	return bDamaged;
@@ -920,6 +942,7 @@ void UGOTADuelFighterComponent::TickChallengerServer()
 		{
 			Telemetry->NotePerfectDodge(Cast<APawn>(GetOwner()), Opp);
 		}
+		UGOTAIronFragmentComponent::NoteDefense(GetOwner(), EGOTAIronDefense::PerfectDodge, LastArmAttacker.IsValid() ? LastArmAttacker.Get() : Opp);
 	}
 
 	LastOwnHealth = OwnHealth;
@@ -958,6 +981,8 @@ void UGOTADuelFighterComponent::HandleBlocked(bool bCanBeParried, AActor* Damage
 		GrantMomentum(BlockMomentum, TEXT("block"));
 		EmitCue(EGOTADuelCue::Blocked, DamageCauser);
 	}
+	// Ayla: iron fragments and Iron Sense's exposure (nothing for a fighter without fragments).
+	UGOTAIronFragmentComponent::NoteDefense(GetOwner(), bPerfect ? EGOTAIronDefense::Parry : EGOTAIronDefense::Block, DamageCauser);
 }
 
 void UGOTADuelFighterComponent::GrantMomentum(float Amount, const TCHAR* Reason)

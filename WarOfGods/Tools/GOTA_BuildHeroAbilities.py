@@ -188,6 +188,14 @@ HEROES = {
              impact_fx=STL + "/FX/Particles/Steel/Abilities/Ultimate/FX/P_Steel_Ultimate_Impact", fx_scale=0.8, kick=1.8,
              ai=dict(priority=1.3, min=0, max=300)),
     ]),
+    # Ayla, Checkpoint 3 (Docs/GOTA_AYLA_ABILITIES_PROPOSAL.md, author-approved 2026-11-28). Her resource is iron
+    # fragments (cap 6, UGOTAIronFragmentComponent); Iron Sense is passive and needs no slot. Abilities are added one
+    # checkpoint at a time: E Thousand Blades, R Living Arsenal, C Cybernetic Overdrive, V Iron Dominion (ultimate).
+    # Health stays 1.0 until the integration checkpoint (the proposal's 0.95 is provisional).
+    # The fragment mesh and material are TEMPORARY engine stand-ins until final art.
+    "Ayla": dict(health=1.0, gap=3.5, look=LOOK.TITAN, iron_fragments=6,
+                 iron_mesh="/Engine/BasicShapes/Cone.Cone", iron_material="/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial",
+                 abilities=[]),
 }
 
 
@@ -322,6 +330,13 @@ def build_set(hero, cfg):
     da.set_editor_property("abilities", defs)
     da.set_editor_property("max_health_scale", float(cfg["health"]))
     da.set_editor_property("ai_global_gap", float(cfg["gap"]))
+    da.set_editor_property("max_iron_fragments", int(cfg.get("iron_fragments", 0)))
+    if cfg.get("iron_fragments"):
+        mesh, mat = EAL.load_asset(cfg["iron_mesh"]), EAL.load_asset(cfg["iron_material"])
+        if not mesh or not mat:
+            raise RuntimeError("iron fragment mesh/material missing: %s %s" % (cfg["iron_mesh"], cfg["iron_material"]))
+        da.set_editor_property("iron_fragment_mesh", mesh)
+        da.set_editor_property("iron_fragment_material", mat)
     # A running game/editor holding the package makes the save fail silently: report it.
     if not EAL.save_asset(path, only_if_is_dirty=False):
         raise RuntimeError("could not save %s (is a game or editor holding it open?)" % path)

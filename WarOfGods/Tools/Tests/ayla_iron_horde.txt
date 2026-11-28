@@ -1,0 +1,7 @@
+# Ayla Checkpoint 3.1 (2026-11-28): Iron Sense in Horde (PvE) marks enemies within 12 m on her screen.
+r.MotionBlurQuality 0
+wait 20
+gota.Iron.Dump
+wait 25
+gota.Iron.Dump
+quit

@@ -1,0 +1,31 @@
+# Checkpoint 3.2 pre-check (2026-11-28): does an ability cast drop an existing block? One StartBlock (a held block, no
+# re-press), then a self-guard cast (Nyx Void Shield, slot 2), sampling block flags before, during and after the cast.
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600 1
+wait 1
+gota.Duel.State 0
+gota.Net.LocalCall StartBlock
+wait 0.6
+gota.Duel.State 0
+wait 0.4
+gota.Duel.State 0
+gota.Ability.Use 0 2
+gota.Duel.State 0
+wait 0.2
+gota.Duel.State 0
+wait 0.2
+gota.Duel.State 0
+wait 0.3
+gota.Duel.State 0
+wait 0.5
+gota.Duel.State 0
+wait 1
+gota.Duel.State 0
+gota.Ability.Dump
+gota.Net.LocalCall StopBlock
+wait 0.5
+gota.Duel.State 0
+wait 1
+quit

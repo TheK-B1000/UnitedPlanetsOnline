@@ -45,7 +45,8 @@ NO_RELEASE_LOAD = [(r"(?s)Boss attack MoltenBoulder(?:(?!PROJECTILE MoltenBoulde
 MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
              "BossColdMP": ("Drakon", "boss_cold_mp_client.txt"), "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_client.txt"),
-             "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_client.txt")}
+             "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
+             "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -336,6 +337,33 @@ CASES = {
     "CombatVisAyla": [],  # multiplayer only: the same with UPA Warden hosting and Ayla as the remote player
     "AylaDodgeMP": [],  # multiplayer only: each player's Stand Dodge seen by both, once, immediately by its owner
     "AylaDodgeSpamMP": [],  # multiplayer only: the server shows a client's dodge cue at most once per 0.5 s
+    # Ayla Checkpoint 3.1 (2026-11-28, Docs/GOTA_AYLA_ABILITIES_PROPOSAL.md): iron fragments and Iron Sense.
+    "AylaIron": [
+        ("fragment rules: rewards, per-attacker limit, block cap, cap 6, spend, regen delay, threat threshold",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_iron_rules.txt",
+         [(r"IRON BP_Player\S+: fragments enabled, cap 6", 1),
+          (r"(?s)\+1 \(block from BP_Enemy\S+\) -> 1/6.*?no fragments for block from BP_Enemy\S+ \(same attacker 0\.\d+s ago\)"
+           r".*?\+1 \(block from \S+\) -> 2/6.*?\+1 \(block from \S+\) -> 3/6.*?\(plain-block cap 3 in 10s\)"
+           r".*?\+2 \(parry from \S+\) -> 5/6.*?\+1 \(perfect dodge from \S+\) -> 6/6.*?no fragments for parry from \S+ \(full\)"
+           r".*?no fragments for block from BP_Player\S+ \(not a hostile combatant\).*?spent 4 \(test\) -> 2/6.*?cannot spend 5 \(has 2\)"
+           r".*?IRON DUMP BP_Player\S+ fragments=2/6.*?\+1 \(regen\) -> 3/6.*?IRON DUMP BP_Player\S+ fragments=3/6"
+           r".*?no fragments for (block|parry) from BP_Enemy\S+ \(harmless: 3\.0 damage\).*?\+[12] \((block|parry) from BP_Enemy\S+\) -> [12]/6", True),
+          (r"IRON SENSE BP_Player\S+ exposes BP_Enemy\S+ \(x0\.15 for 3\.0s\)", 8),
+          (r"-> [7-9]/6", False), (r"IRON SENSE \S+ marks 0 enemies \(Duel: off\)", True), (r"marks [1-9]\d* enem", False)]),
+        ("real blocks against the champion pay and expose it; no marks in Duel", "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_iron_fight.txt",
+         [(r"IRON BP_Player\S+ \+[12] \((block|parry) from BP_Enemy\S+\)", True), (r"IRON SENSE BP_Player\S+ exposes BP_Enemy", True),
+          (r"marks [1-9]\d* enem", False), (r"-> [7-9]/6", False)]),
+        ("another hero: no iron fragments", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_iron_rules.txt",
+         [(r"fragments enabled", False), (r"IRON DUMP 0 fighter\(s\) with fragments", True), (r"IRON SENSE", False)]),
+        ("Horde: Iron Sense marks enemies within 12 m", "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry?Hero=Ayla?DevHeroes=1",
+         "ayla_iron_horde.txt",
+         [(r"IRON BP_Player\S+: fragments enabled, cap 6", True), (r"IRON DUMP BP_Player\S+ fragments=\d/6 sense=1", True),
+          (r"IRON SENSE BP_Player\S+ marks [1-9]\d* enem\w+ \(PvE\)", True)]),
+        ("Story: Iron Sense allowed", "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story?Hero=Ayla?DevHeroes=1",
+         "ayla_iron_story.txt",
+         [(r"IRON BP_Player\S+: fragments enabled, cap 6", True), (r"IRON DUMP BP_Player\S+ fragments=\d/6 sense=1", True)]),
+    ],
+    "AylaIronMP": [],  # multiplayer only: the server pays a remote Ayla's blocks; she sees her own count
     "BossColdMP": [],  # multiplayer only: a cold-loaded first boulder at a remote defender, who sees its warning and dodges it
     "AylaMP": [],  # multiplayer only: Ayla against a remote Ayla in Duel
     "AylaHorde": [],  # multiplayer only: a remote Ayla dies and comes back at the next wave
@@ -518,6 +546,10 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
+    "AylaIronMP": ("Ayla", "ayla_iron_mp_host.txt",
+                   [(r"IRON BP_Player\S+ \+[12] \((block|parry) from BP_Player\S+\)", True),
+                    (r"IRON SENSE BP_Player\S+ exposes BP_Player\S+", True), (r"-> [7-9]/6", False)],
+                   [(r"IRON BP_Player\S+ \[client\] now [1-6]/6", True), (r"IRON SENSE \S+ marks [1-9]", False)]),
     "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_host.txt",
                         [(r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2),
                          (r"DODGE CUE BP_Player\S+: remote dodge not shown \(too soon\)", 1),

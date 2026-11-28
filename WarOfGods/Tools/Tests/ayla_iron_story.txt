@@ -1,0 +1,5 @@
+# Ayla Checkpoint 3.1 (2026-11-28): Iron Sense is allowed in Story (PvE); fragments exist there too.
+r.MotionBlurQuality 0
+wait 15
+gota.Iron.Dump
+quit
