@@ -313,10 +313,12 @@ void AGOTAPlayerCharacter::NotifyDodgePerformed()
 
 void AGOTAPlayerCharacter::Server_DodgePerformed_Implementation()
 {
-	// Independent check of a remote owner's dodge, for its presentation only: alive, able to act, and no more often
-	// than BP_Player can dodge (it re-arms 1 s after a dodge). The dodge's gameplay never depends on this.
+	// Independent check of a remote owner's dodge, for its presentation only: alive, able to act, and not spammed.
+	// BP_Player re-arms 1.0 s after a dodge (measured, ayla_dodge_rearm.txt); 0.5 s leaves 0.5 s for network jitter
+	// between two back-to-back dodges (0.9 s left only 0.1 s). The RPC is unreliable, so it is never delivered twice;
+	// this only stops a client sending cues faster than it can dodge. The dodge's gameplay never depends on it.
 	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	if (UGOTACombatantObserver::IsCombatantDefeated(this) || GOTAGAS::IsIncapacitated(this) || Now - LastDodgeCueAt < 0.9)
+	if (UGOTACombatantObserver::IsCombatantDefeated(this) || GOTAGAS::IsIncapacitated(this) || Now - LastDodgeCueAt < 0.5)
 	{
 		UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s: remote dodge not shown (%s)"), *GetName(),
 			UGOTACombatantObserver::IsCombatantDefeated(this) ? TEXT("defeated") : GOTAGAS::IsIncapacitated(this) ? TEXT("incapacitated") : TEXT("too soon"));

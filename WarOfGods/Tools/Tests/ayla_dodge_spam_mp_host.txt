@@ -1,0 +1,8 @@
+# Stand Dodge anti-spam (2026-11-28): host side of ayla_dodge_spam_mp_client. The server shows a client's dodge cue at
+# most once per 0.5 s: of the client's three cues (0, 0.2, 0.75 s) it refuses the second and shows the other two.
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 10
+gota.Net.MontageTrace 40
+wait 45
+quit

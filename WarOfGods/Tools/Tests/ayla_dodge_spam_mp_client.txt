@@ -1,0 +1,13 @@
+# Remote side of ayla_dodge_spam_mp_host: send the dodge cue directly (not through the Blueprint, which re-arms after
+# 1.0 s), three times: 0, 0.2 and 0.75 s. Only the server's check limits them; this machine shows all three.
+wait 18
+gota.Test.Body
+gota.Net.MontageTrace 30
+wait 10
+gota.Net.LocalCall NotifyDodgePerformed
+wait 0.2
+gota.Net.LocalCall NotifyDodgePerformed
+wait 0.55
+gota.Net.LocalCall NotifyDodgePerformed
+wait 20
+quit
