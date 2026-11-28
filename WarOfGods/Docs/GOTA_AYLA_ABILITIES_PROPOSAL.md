@@ -1,6 +1,6 @@
 # Ayla, Checkpoint 3: ability design proposal
 
-**Status: proposal for author approval (2026-11-28). Nothing here is implemented, and no number is approved.**
+**Status: approved for implementation by the author on 2026-11-28, with the adjustments in [Final decisions](#final-decisions-author-2026-11-28). Numbers are provisional engineering defaults, not final balance.** Where the body below differs from Final decisions, Final decisions win.
 
 The playable kit is her character card's five abilities (`Tools/GOTA_HeroContent.py`), decided by the author on 2026-11-28. The Story Bible (Part XI) is supporting lore. Its Thousand Blades and Living Arsenal concepts are used below. Its other abilities are listed under [Canon differences](#canon-differences), unresolved.
 
@@ -179,6 +179,31 @@ Recorded for a later canon decision. Nothing is deleted from the Story Bible, an
 | **Savee's Intervention**: intercept, mark, precision metal bursts | None | Savee is her companion; not on the card. Overlaps Perimeter (intercept) and Iron Sense (mark) |
 | **The Choosing** (ultimate): peak Resonance state; hostile restraint systems fracture; dismantles imposed control | Iron Dominion is the card's candidate | Different fantasies: The Choosing frees, Dominion commands metal. If The Choosing becomes her ultimate, Dominion falls back to its non-ultimate version above |
 | Signature defense "Iron parry" | Her existing shared parry | Unchanged |
+
+## Final decisions (author, 2026-11-28)
+
+| # | Decision | Verdict |
+|---|---|---|
+| 1 | Iron Sense is a passive | Approved |
+| 2 | Iron fragments are her resource | Approved: server-authoritative, cap 6 |
+| 3 | Guard held picks the defensive form | Approved |
+| 4 | Living Arsenal picks its form by distance | Approved with safeguards: Striker within 3 m, Spear at 3-6 m, Shield while guarding. Distance hysteresis at the 3 m boundary, a HUD preview of the next form, server-side targeting. With no valid target, an offensive cast is refused **without spending fragments or starting the cooldown** |
+| 5 | Overdrive widens the projectile perfect-dodge window | **Declined.** Overdrive keeps speed, ability damage, faster fragments, the health cost and Burnout. The dodge timing contract is unchanged |
+| 6 | Iron Dominion is the ultimate | Approved, 100 Divine Momentum |
+| 7 | Iron Sense detection in PvP | **PvE only.** Horde and Story outline enemies within 12 m. Duel has no detection outline; exposure and fragments from real defensive counters stay |
+| 8 | Proposed numbers | Approved as provisional defaults. Iron Dominion's worst-case damage and defensive coverage are measured by automated tests before any tuning. PvP normalization values are provisional too |
+
+Corrections and requirements:
+
+- **The per-attacker safeguard limits reward events, not fragments.** One eligible event per attacker per 1.5 s; a parry or perfect dodge event still gives 2.
+- **A defensive cast never cancels the block or parry state.** Confirm the Blueprint's real input behavior before adding any exception.
+- The threat threshold, plain-block cap and no-self-feeding rules stay.
+- No new health, damage, status, projectile, dodge or cooldown ownership. Boss immunities and existing GAS rules apply.
+- Iron Dominion captures only delivery projectiles. It never disables scripted boss attacks or other critical mechanics.
+- Every temporary effect, fragment and forged visual is cleaned up through death, respawn and match transitions.
+- Temporary stand-in assets are clearly named and documented, with no new paid tools.
+
+Implementation order, each a focused checkpoint with its own verification (server authority, remote presentation, refusal, cost, cooldown, counterplay, interactions): (1) fragments and Iron Sense; (2) Thousand Blades; (3) Living Arsenal; (4) Cybernetic Overdrive and Burnout; (5) Iron Dominion; (6) full integration and packaged multiplayer verification.
 
 ## Approved so far (author, 2026-11-28)
 
