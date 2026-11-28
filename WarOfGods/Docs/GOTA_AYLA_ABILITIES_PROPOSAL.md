@@ -180,6 +180,30 @@ Recorded for a later canon decision. Nothing is deleted from the Story Bible, an
 | **The Choosing** (ultimate): peak Resonance state; hostile restraint systems fracture; dismantles imposed control | Iron Dominion is the card's candidate | Different fantasies: The Choosing frees, Dominion commands metal. If The Choosing becomes her ultimate, Dominion falls back to its non-ultimate version above |
 | Signature defense "Iron parry" | Her existing shared parry | Unchanged |
 
+## Approved so far (author, 2026-11-28)
+
+| Decision | Verdict |
+|---|---|
+| Iron Sense as a passive | Approved |
+| Iron fragments as her resource | Approved, server-authoritative, with a cap and anti-farming safeguards (below) |
+| Guard held picks the defensive form | Approved, without changing the timing of block, parry or ability input |
+| Iron Dominion as the ultimate | Approved |
+
+Slots: passive Iron Sense; E Thousand Blades; R Living Arsenal; C Cybernetic Overdrive; V Iron Dominion (ultimate).
+
+### Fragment safeguards (proposed, for approval)
+
+- **Server only.** The server decides every gain and spend. The client receives a replicated count and draws it.
+- **Cap.** 6.
+- **Only real threats pay.** A block, parry or perfect dodge earns fragments only against a hostile combatant's attack that would have dealt at least 5 damage before blocking. Allies, harmless and zero-damage hits earn nothing.
+- **Per attacker.** At most one fragment from the same attacker every 1.5 s, so a fast multi-hit or a stream of weak hits can't farm.
+- **Blocking alone is capped.** Plain blocks earn at most 3 fragments in any 10 s. Parries and perfect dodges, which need timing, are limited only by the per-attacker rule.
+- **No self-feeding.** Her own deliveries, zones and reflections never earn fragments.
+
+### Guard and existing input
+
+The form is read on the server from the block state it already has, when the ability is activated. Nothing about how block, parry or ability input is sent or timed changes. Before implementing, the activation check must be confirmed on blocking. If blocking currently counts as "busy" and refuses abilities, the exception applies only to the defensive forms of Thousand Blades and Living Arsenal. Those forms keep the block up, so the parry window is untouched. The parry and block regression cases are rerun with Ayla to prove it.
+
 ## Decisions needed from the author
 
 1. Iron Sense as a passive (recommended), or a fifth active input.
