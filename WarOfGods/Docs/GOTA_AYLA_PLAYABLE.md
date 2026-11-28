@@ -114,7 +114,7 @@ Final game code `dae0804` (stance fix on top of `7e55756`). Test scripts and har
 - **Her visible hands are 70 to 110 cm from the hidden frame's hands during her own clips.** Nothing is held, so nothing depends on it. A weapon-holding hero would need her retargeted pose instead.
 - **Untested combat clips.** Grip and Throw Down, Axe Spin Attack and Double Combo are mapped for an AI-controlled Ayla, with proportional timing (no hit pinning yet).
 - **Dodge.** Her body shows locomotion during the dodge, not a dodge clip. The frame's dodge is a teleport, not a montage. Stand Dodge as her dodge is the next checkpoint. `Quick_Step_and_Spin_Dodge` and Backflip stay unused imports.
-- **Molten Boulder first-use stall (every hero, pre-existing).** The boss loads the boulder's effect synchronously on its first launch; a slow load can make the first boulder undodgeable. Fix approved, as its own checkpoint.
+- **Molten Boulder first-use stall (every hero, pre-existing).** The boss loaded the boulder's effect synchronously on its first launch; a slow load could make the first boulder undodgeable. Fixed separately in `6ad2f15` (`GOTA_BOSS_ATTACK_ASSETS.md`).
 - **Engine startup crash, unresolved.** One editor start crashed in a DDC/Zen thread (`InheritedContext.cpp` assertion) under heavy machine load before any map loaded. Not reproduced since; not investigated on a quiet machine.
 - **Jump Attack** is missing from the Meshy export.
 - **No human has played her.** Feel, readability of her strikes and animation quality need a human eye.
