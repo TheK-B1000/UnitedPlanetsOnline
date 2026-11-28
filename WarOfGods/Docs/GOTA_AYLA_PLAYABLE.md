@@ -45,7 +45,7 @@ The frame's dodge is the Blueprint's own teleport and 0.2 s invulnerability, not
 
 - **Trigger.** `BP_Player`'s `DodgeToLocation` calls `NotifyDodgePerformed` once its DoOnce passes, so the cue comes from the dodge itself, never from invulnerability. Divine Counter, Veiled and the boss's Phase II roar make her invulnerable but never play it.
 - **Cue.** `AM_GOTA_DodgeCue` is a 0.6 s cosmetic montage on its own slot (`GOTACosmetic`), so an attack on the combat frame keeps playing. Ayla's body set maps it to a shortened Stand Dodge: deepest at 0.2 s, when the invulnerability ends, then recovery, so the pose does not suggest protection after it ends. A hero whose body set has no mapping plays nothing.
-- **Network.** The owner plays it at once. A client's dodge reaches the server by an unreliable RPC. The server checks it itself (alive, not incapacitated, at least 0.9 s after the last), and the existing montage replicator shows it to everyone else. The owner skips the server's copy as "already playing".
+- **Network.** The owner plays it at once. A client's dodge reaches the server by an unreliable RPC. The server checks it itself (alive, not incapacitated, at least 0.5 s after the last; 0.9 s until `d373488`), and the existing montage replicator shows it to everyone else. The owner skips the server's copy as "already playing".
 - **Unchanged.** Teleport, invulnerability, perfect-dodge timing, collision and damage stay in the Blueprint, which only gained the one call. `Quick_Step_and_Spin_Dodge` and Backflip stay unused imports.
 
 Tools: `Tools/GOTA_BuildDodgeCue.py` (montage, slot and the Blueprint call), `Tools/Ayla/GOTA_BuildAylaAnimSet.py` (mapping and timing), `Tools/Ayla/GOTA_AylaDodgeProfile.py` (clip profile).
@@ -142,6 +142,21 @@ What they show:
 - **Protection unchanged.** Invulnerable 0.05 s and 0.16 s after a dodge, not by 0.5 s, the same for Ayla and UPA Warden. Earthshaker was dodged and perfect-dodge timing passed, in the editor and packaged.
 - **Teleport unchanged.** With movement input held, her dodge moved her as far as UPA Warden's, within 1 cm. The cue adds no root motion. A scripted dodge with no movement input barely moves anyone, the same before this change.
 
+### Anti-spam margin widened (`d373488`, 2026-11-28)
+
+The server's check on a remote dodge cue went from 0.9 s to 0.5 s, approved by the author. The Blueprint re-arms 1.0 s after a dodge, so back-to-back dodges now have 0.5 s of jitter margin instead of 0.1 s. The cue's RPC is unreliable and never delivered twice, so the check only stops a client sending cues faster than it can dodge. Package `B:\Unreal\GOTA_Builds\DODGE_d373488`, stamped `d373488`, no tracked changes.
+
+| Run | Result | Notes |
+|---|---|---|
+| Editor, first pass | **9 passed** | Ayla group, AylaDodgeMP and the new AylaDodgeSpamMP |
+| Packaged, first pass | **9 passed** | Same cases |
+| Packaged, lagged (client 120 +/- 30 ms and 5% loss, host 5% loss) | **Pass** | Two players, two back-to-back dodges each: 4 cues on the server, one per dodge, none refused, none duplicated |
+| Packaged spam case, same lag | **Pass** | The client sent the cue directly at 0, 0.2 and 0.75 s: the server refused the 0.2 s one and showed the other two once each |
+| Packaged teleport and invulnerability | **Unchanged** | Ayla +446 / +457 cm, UPA Warden +446 / +465 cm (the second dodge varies with the AI's own movement); invulnerable at +0.05 s and +0.16 s, not at +0.5 s |
+| Packaged re-arm | 1.0 s | Unchanged |
+
+The packaging command did not copy `Tools/Tests` into the package, as earlier packages had. The test scripts were copied in after packaging; they are test data, not game code.
+
 Collision was not measured separately. The cue does not touch it: it runs on a cosmetic slot and the Blueprint's teleport is unchanged.
 
 ## Known limits
@@ -150,7 +165,7 @@ Collision was not measured separately. The cue does not touch it: it runs on a c
 - **Her visible hands are 70 to 110 cm from the hidden frame's hands during her own clips.** Nothing is held, so nothing depends on it. A weapon-holding hero would need her retargeted pose instead.
 - **Untested combat clips.** Grip and Throw Down, Axe Spin Attack and Double Combo are mapped for an AI-controlled Ayla, with proportional timing (no hit pinning yet).
 - **Dodge effects for other players.** The Blueprint's dodge effects (hiding the mesh, its particles and sound) run only where the dodge was called, as before this change. Other players see her Stand Dodge but not those effects.
-- **Remote dodge rate, 0.1 s of jitter margin.** The server shows a client's dodges at most once per 0.9 s. The Blueprint re-arms 1.0 s after a dodge (measured on the package with `ayla_dodge_rearm.txt`: dodges 0.85 s and 0.95 s after the last were refused, 1.05 s passed). Back-to-back dodges at the fastest rate therefore arrive at least 0.9 s apart unless jitter compresses them by more than 0.1 s. At 120 +/- 30 ms the most is 60 ms, which passed. Worse jitter could hide such a dodge from other players. Its own screen and its protection are unaffected. Lowering the check to about 0.5 s would widen the margin; that is a game-code change, not made here.
+- **Remote dodge rate.** The server shows a client's dodges at most once per 0.5 s, and the Blueprint re-arms after 1.0 s (measured with `ayla_dodge_rearm.txt`). Only jitter that compresses two back-to-back dodges by more than 0.5 s could hide one from other players. Its own screen and its protection are unaffected. Until `d373488` the check was 0.9 s, leaving 0.1 s.
 - **Molten Boulder first-use stall (every hero, pre-existing).** The boss loaded the boulder's effect synchronously on its first launch; a slow load could make the first boulder undodgeable. Fixed separately in `6ad2f15` (`GOTA_BOSS_ATTACK_ASSETS.md`).
 - **Engine startup crash, unresolved.** One editor start crashed in a DDC/Zen thread (`InheritedContext.cpp` assertion) under heavy machine load before any map loaded. Not reproduced since; not investigated on a quiet machine.
 - **Jump Attack** is missing from the Meshy export.
