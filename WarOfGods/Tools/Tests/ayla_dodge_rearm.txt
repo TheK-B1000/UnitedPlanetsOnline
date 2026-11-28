@@ -1,0 +1,17 @@
+# BP_Player dodge re-arm time (2026-11-28): dodges at t=0, 0.85, 1.05, 2.00, 2.10. A DODGE CUE line is logged only when
+# the dodge passes its DoOnce. Re-arm at 1.0 s: cues at 0, 1.05, 2.10 (3). Re-arm at 0.8 s: all but one more (4 or 5).
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.85
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.2
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.95
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.1
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 2
+quit

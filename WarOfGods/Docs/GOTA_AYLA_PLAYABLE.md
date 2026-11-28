@@ -36,9 +36,19 @@ Every other hero has no clip set, and its body is unchanged.
 | `Montage_Melee_GroundSmash` (AI) | `Grip_and_Throw_Down` | |
 | `Montage_Stagger` (AI) | `Hit_Reaction_InPlace` | |
 | `Montage_Sword_Block_React` (AI) | `Sword_Parry` | |
-| Sheathe, unsheathe, AI jump attack, dodge | Retargeted frame | No matching clip. Jump Attack was not in the Meshy export |
+| `AM_GOTA_DodgeCue` (every real dodge) | `Stand_Dodge`, shortened | Full body. See Stand Dodge below |
+| Sheathe, unsheathe, AI jump attack | Retargeted frame | No matching clip. Jump Attack was not in the Meshy export |
 
-The dodge is not a montage. It is the Blueprint's own movement and invulnerability, so her body shows her own locomotion while the capsule dodges. Its protection is the shared frame's, unchanged.
+## Stand Dodge
+
+The frame's dodge is the Blueprint's own teleport and 0.2 s invulnerability, not a montage. Ayla now shows `Stand_Dodge` on every real dodge (`d1dddde`).
+
+- **Trigger.** `BP_Player`'s `DodgeToLocation` calls `NotifyDodgePerformed` once its DoOnce passes, so the cue comes from the dodge itself, never from invulnerability. Divine Counter, Veiled and the boss's Phase II roar make her invulnerable but never play it.
+- **Cue.** `AM_GOTA_DodgeCue` is a 0.6 s cosmetic montage on its own slot (`GOTACosmetic`), so an attack on the combat frame keeps playing. Ayla's body set maps it to a shortened Stand Dodge: deepest at 0.2 s, when the invulnerability ends, then recovery, so the pose does not suggest protection after it ends. A hero whose body set has no mapping plays nothing.
+- **Network.** The owner plays it at once. A client's dodge reaches the server by an unreliable RPC. The server checks it itself (alive, not incapacitated, at least 0.9 s after the last), and the existing montage replicator shows it to everyone else. The owner skips the server's copy as "already playing".
+- **Unchanged.** Teleport, invulnerability, perfect-dodge timing, collision and damage stay in the Blueprint, which only gained the one call. `Quick_Step_and_Spin_Dodge` and Backflip stay unused imports.
+
+Tools: `Tools/GOTA_BuildDodgeCue.py` (montage, slot and the Blueprint call), `Tools/Ayla/GOTA_BuildAylaAnimSet.py` (mapping and timing), `Tools/Ayla/GOTA_AylaDodgeProfile.py` (clip profile).
 
 ## Root motion
 
@@ -108,12 +118,39 @@ Final game code `dae0804` (stance fix on top of `7e55756`). Test scripts and har
 
 **Her guard check cannot hide a wrong clip.** Under load, an AI hit landing in the same frame as her block replaced the block montage with the block reaction, and the guard check was briefly loosened to accept either clip. It is now strict. The script first raises a quiet guard with nothing incoming, so there is no race. The check then requires `Montage_Shield_Block -> own clip AS_Ayla_Block5 (upper body)`. It fails on any line mapping the block to another Ayla clip, or the block reaction to anything but `Sword_Parry`.
 
+### Stand Dodge certification (2026-11-27 to 28)
+
+Game code `d1dddde`, package `B:\Unreal\GOTA_Builds\DODGE_d1dddde` (stamped `d1dddde`, no tracked changes). Every run went behind the resource gate. All records are kept, including runs that did not count.
+
+| Run | Result | Notes |
+|---|---|---|
+| Editor, first attempt (before the commit) | 1 failed, 6 deferred | Startup over 5 min (the skeleton edit rebuilt animation data) failed the first case; the LLM load deferred the rest |
+| Editor, two queued runs | 7 deferred each | The gate found no 5 quiet minutes in either 3 h window (Ollama 55-100% of the GPU) |
+| Editor, quiet machine | **Invalid**: 7 "failed" | A harness error: a relative log folder sent every log under the engine's folder, so the runner scored empty files. The runner now makes it absolute. Checked afterwards, the six single-player logs pass; the multiplayer run was invalid (the client joined 3 min late) |
+| Editor, first valid pass | **8 passed** | Ayla group with the new boss-roar case, and AylaDodgeMP |
+| Packaged, first pass | **7 passed, 1 deferred** | Ayla group; AylaDodgeMP deferred when Ollama reloaded |
+| Packaged, AylaDodgeMP | **Pass** | |
+| Packaged, lagged (client 120 +/- 30 ms and 5% loss, host 5% loss) | **Pass** | Both players dodged twice, 1.3 s apart; both processes exited by themselves |
+| Packaged teleport distance, movement input held (`ayla_dodge_dist.txt`) | **Same with and without the cue** | Ayla +446 / +468 cm, UPA Warden (no cue) +445 / +469 cm. A lagged attempt (`ayla_dodge_dist_host/client.txt`) measured nothing: `gota.Net.Hold away` walks only from AI enemies, so neither player moved. Kept as a record |
+| Packaged dodge re-arm (`ayla_dodge_rearm.txt`) | 1.0 s | See Known limits |
+
+What they show:
+
+- **One clip per dodge.** Every dodge played Stand Dodge exactly once on the host and on the client, including consecutive dodges, with lag and loss. The owner showed its own dodge at once and skipped the server's copy. The other player saw it through the replicator. The server rejected no remote dodge. Under lag, a client's dodge reached the server about 150 ms after it played on the client.
+- **Not from invulnerability.** Divine Counter, Veiled and the boss's Phase II roar played no cue. Neither did another hero's dodges.
+- **Attacks kept.** A dodge during her combo left the combo playing on the frame.
+- **Protection unchanged.** Invulnerable 0.05 s and 0.16 s after a dodge, not by 0.5 s, the same for Ayla and UPA Warden. Earthshaker was dodged and perfect-dodge timing passed, in the editor and packaged.
+- **Teleport unchanged.** With movement input held, her dodge moved her as far as UPA Warden's, within 1 cm. The cue adds no root motion. A scripted dodge with no movement input barely moves anyone, the same before this change.
+
+Collision was not measured separately. The cue does not touch it: it runs on a cosmetic slot and the Blueprint's teleport is unchanged.
+
 ## Known limits
 
 - **Remote combat animation.** Found during this checkpoint: clients saw no player's combat montages, for every hero. Fixed separately in `3c1ec50` (`GOTA_MULTIPLAYER_COMBAT_ANIMATION.md`). Ayla's own clips now show on every client.
 - **Her visible hands are 70 to 110 cm from the hidden frame's hands during her own clips.** Nothing is held, so nothing depends on it. A weapon-holding hero would need her retargeted pose instead.
 - **Untested combat clips.** Grip and Throw Down, Axe Spin Attack and Double Combo are mapped for an AI-controlled Ayla, with proportional timing (no hit pinning yet).
-- **Dodge.** Her body shows locomotion during the dodge, not a dodge clip. The frame's dodge is a teleport, not a montage. Stand Dodge as her dodge is the next checkpoint. `Quick_Step_and_Spin_Dodge` and Backflip stay unused imports.
+- **Dodge effects for other players.** The Blueprint's dodge effects (hiding the mesh, its particles and sound) run only where the dodge was called, as before this change. Other players see her Stand Dodge but not those effects.
+- **Remote dodge rate, 0.1 s of jitter margin.** The server shows a client's dodges at most once per 0.9 s. The Blueprint re-arms 1.0 s after a dodge (measured on the package with `ayla_dodge_rearm.txt`: dodges 0.85 s and 0.95 s after the last were refused, 1.05 s passed). Back-to-back dodges at the fastest rate therefore arrive at least 0.9 s apart unless jitter compresses them by more than 0.1 s. At 120 +/- 30 ms the most is 60 ms, which passed. Worse jitter could hide such a dodge from other players. Its own screen and its protection are unaffected. Lowering the check to about 0.5 s would widen the margin; that is a game-code change, not made here.
 - **Molten Boulder first-use stall (every hero, pre-existing).** The boss loaded the boulder's effect synchronously on its first launch; a slow load could make the first boulder undodgeable. Fixed separately in `6ad2f15` (`GOTA_BOSS_ATTACK_ASSETS.md`).
 - **Engine startup crash, unresolved.** One editor start crashed in a DDC/Zen thread (`InheritedContext.cpp` assertion) under heavy machine load before any map loaded. Not reproduced since; not investigated on a quiet machine.
 - **Jump Attack** is missing from the Meshy export.

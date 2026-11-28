@@ -1,0 +1,34 @@
+# Stand Dodge teleport distance (2026-11-28): walk away from the AI (gota.Net.Hold away) and dodge with that input;
+# dist is sampled before and after each dodge. Run as Ayla (dodge cue plays) and as UPA Warden (no cue) to compare.
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600
+gota.Duel.Face 0
+gota.Net.Hold away 1.0
+wait 0.4
+gota.Duel.State 0
+wait 0.1
+gota.Duel.State 0
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.05
+gota.Duel.State 0
+wait 0.1
+gota.Duel.State 0
+wait 0.4
+gota.Duel.State 0
+wait 1.0
+gota.Net.Hold away 1.0
+wait 0.4
+gota.Duel.State 0
+wait 0.1
+gota.Duel.State 0
+gota.Duel.CallF 0 DodgeInDirection 450
+wait 0.05
+gota.Duel.State 0
+wait 0.1
+gota.Duel.State 0
+wait 0.4
+gota.Duel.State 0
+wait 1.0
+quit

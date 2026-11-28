@@ -1,0 +1,14 @@
+# Remote side of ayla_dodge_dist_host: walk away from the host and dodge twice with that input, 1.6 s apart.
+wait 18
+gota.Test.Body
+gota.Net.MontageTrace 45
+wait 10
+gota.Net.Hold away 1.0
+wait 0.4
+gota.Net.LocalCallF DodgeInDirection 450
+wait 1.2
+gota.Net.Hold away 1.0
+wait 0.4
+gota.Net.LocalCallF DodgeInDirection 450
+wait 25
+quit
