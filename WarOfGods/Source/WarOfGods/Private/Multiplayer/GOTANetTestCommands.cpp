@@ -1090,6 +1090,20 @@ namespace GOTANetTest
 		const bool bOk = FGOTABlueprintCombat::Call(Me, FName(*Args[0]));
 		UE_LOG(LogGOTANet, Log, TEXT("NET localcall %s on %s (%s) -> %d"), *Args[0], *Me->GetName(), W->GetNetMode() == NM_Client ? TEXT("client") : TEXT("server"), bOk ? 1 : 0);
 	}
+	/** gota.Net.LocalCallF <Function> <number>: the same with one number (e.g. DodgeInDirection 450), as input calls it. */
+	static void LocalCallF(const TArray<FString>& Args)
+	{
+		UWorld* W = GameWorld();
+		APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+		APawn* Me = PC ? PC->GetPawn() : nullptr;
+		if (!Me || Args.Num() < 2)
+		{
+			return;
+		}
+		const bool bOk = FGOTABlueprintCombat::Call(Me, FName(*Args[0]), nullptr, FString(), FCString::Atod(*Args[1]));
+		UE_LOG(LogGOTANet, Log, TEXT("NET localcall %s(%s) on %s (%s) -> %d"), *Args[0], *Args[1], *Me->GetName(), W->GetNetMode() == NM_Client ? TEXT("client") : TEXT("server"),
+			bOk ? 1 : 0);
+	}
 	/** gota.Net.Stance: each player pawn's Blueprint Stance on this machine, and whether the variable replicates. */
 	static void Stance(const TArray<FString>&)
 	{
@@ -1117,6 +1131,7 @@ namespace GOTANetTest
 	}
 	static FAutoConsoleCommand CmdStance(TEXT("gota.Net.Stance"), TEXT("Log each pawn's Blueprint Stance on this machine and whether it replicates."), FConsoleCommandWithArgsDelegate::CreateStatic(&Stance));
 
+	static FAutoConsoleCommand CmdLocalCallF(TEXT("gota.Net.LocalCallF"), TEXT("Call a combat function with one number on this machine's own pawn: <Function> <number>."), FConsoleCommandWithArgsDelegate::CreateStatic(&LocalCallF));
 	static FAutoConsoleCommand CmdLocalCall(TEXT("gota.Net.LocalCall"), TEXT("Call a combat function on this machine's own pawn: <Function>."), FConsoleCommandWithArgsDelegate::CreateStatic(&LocalCall));
 
 	static FAutoConsoleCommand CmdRpcFlags(TEXT("gota.Net.RpcFlags"), TEXT("Log the player pawn's and components' RPC events and their flags."), FConsoleCommandWithArgsDelegate::CreateStatic(&RpcFlags));

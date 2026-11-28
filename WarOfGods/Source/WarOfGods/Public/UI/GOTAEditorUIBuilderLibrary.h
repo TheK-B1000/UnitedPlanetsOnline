@@ -9,6 +9,8 @@
 class UWidget;
 class UFontFace;
 class UFont;
+class UAnimMontage;
+class UAnimSequenceBase;
 
 /**
  * Editor-only authoring helpers used by Tools/GOTA_BuildMenuUI.py.
@@ -73,6 +75,22 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GOTA|EditorUI")
 	static int32 RemoveDeadFunctionCalls(UBlueprint* Blueprint, FName FunctionName);
+
+	/**
+	 * In custom event EventName, insert a self call to FunctionClass::FunctionName right after the first macro the
+	 * event runs (on that macro's MacroPin output), ahead of whatever it ran before. 1 = inserted, 0 = already there,
+	 * negative = not found. Compiles the Blueprint; the caller saves it.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GOTA|EditorUI")
+	static int32 InsertCallAfterMacro(UBlueprint* Blueprint, FName EventName, FName MacroPin, UClass* FunctionClass, FName FunctionName);
+
+	/**
+	 * Create (or rebuild) a one-segment montage of Source's first Length seconds in slot SlotName, registering the
+	 * slot in its own group SlotGroup on Source's skeleton, so the montage never stops one in another group.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GOTA|EditorUI")
+	static UAnimMontage* BuildCosmeticMontage(UAnimSequenceBase* Source, const FString& PackagePath, const FString& AssetName, FName SlotName,
+		FName SlotGroup, float Length, float BlendIn, float BlendOut);
 
 	/**
 	 * Editor: spawns a box-brush volume (NavMeshBoundsVolume, BlockingVolume, AudioVolume, …) in the

@@ -17,6 +17,10 @@ EAL = unreal.EditorAssetLibrary
 # Montage_SwordCombo's hit notifies fire at 0.70, 1.29 and 2.58 s; Triple Combo's strikes peak at 0.77, 1.53 and
 # 2.23 s (hand speed), so each strike is pinned to its hit.
 COMBO_KEYS = [(0.0, 0.0), (0.70, 0.77), (1.29, 1.53), (2.58, 2.23), (3.53, 4.33)]
+# The dodge cue (Tools/GOTA_BuildDodgeCue.py, 0.6 s) -> Stand Dodge (1.4 s, in place; GOTA_AylaDodgeProfile.py: her head
+# is deepest at 0.53 s, mostly back by 1.0 s). BP_Player hides the body for the dodge's 0.2 s of invulnerability, so
+# she reappears exactly at the deepest point and recovers quickly: nothing suggests protection after it has ended.
+DODGE_KEYS = [(0.0, 0.10), (0.20, 0.533), (0.60, 1.10)]
 ACTIONS = [
     # The player's combat frame (BP_Player)
     ("/Game/Animations/Melee/Montage_SwordCombo", IP + "Triple_Combo_Attack_InPlace", False, COMBO_KEYS),
@@ -25,6 +29,8 @@ ACTIONS = [
     ("/Game/Animations/Melee/Montage_Shield_Block_React_NoRootMotion", A + "Sword_Parry", False, []),
     ("/Game/Animations/Melee/Montage_Sword_Hit", IP + "Hit_Reaction_InPlace", True, []),
     ("/Game/Animations/Magic/Montage_Hadouken", A + "mage_soell_cast_3", False, []),
+    # Her normal dodge (a cosmetic cue played by AGOTAPlayerCharacter::NotifyDodgePerformed; the dodge is unchanged)
+    ("/Game/Animations/Cosmetic/AM_GOTA_DodgeCue", A + "Stand_Dodge", False, DODGE_KEYS),
     # The AI fighter's frame (BP_Enemy_Melee), when an AI plays Ayla. Unsheath, sheath and the jump attack have no
     # matching clip and show the retargeted frame.
     ("/Game/Animations/Melee/Montage_Sword_Slash", IP + "Double_Combo_Attack_InPlace", False, []),

@@ -8,7 +8,13 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Characters/GOTAHeroBodyAnimSet.h"
+#include "Characters/GOTAHeroBodyComponent.h"
+#include "Characters/GOTARetargetAnimInstance.h"
 #include "Characters/StatsComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Combat/GOTACombatantObserver.h"
 #include "Components/ProgressBar.h"
 #include "Engine/World.h"
@@ -293,9 +299,69 @@ namespace
 	}
 }
 
+const TCHAR* AGOTAPlayerCharacter::DodgeCuePath = TEXT("/Game/Animations/Cosmetic/AM_GOTA_DodgeCue.AM_GOTA_DodgeCue");
+
+void AGOTAPlayerCharacter::NotifyDodgePerformed()
+{
+	// The machine that ran the dodge: the owner sees it at once; a remote owner also tells the server.
+	PlayDodgeCue(HasAuthority() ? TEXT("server") : TEXT("local"));
+	if (!HasAuthority())
+	{
+		Server_DodgePerformed();
+	}
+}
+
+void AGOTAPlayerCharacter::Server_DodgePerformed_Implementation()
+{
+	// Independent check of a remote owner's dodge, for its presentation only: alive, able to act, and no more often
+	// than BP_Player can dodge (it re-arms 1 s after a dodge). The dodge's gameplay never depends on this.
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (UGOTACombatantObserver::IsCombatantDefeated(this) || GOTAGAS::IsIncapacitated(this) || Now - LastDodgeCueAt < 0.9)
+	{
+		UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s: remote dodge not shown (%s)"), *GetName(),
+			UGOTACombatantObserver::IsCombatantDefeated(this) ? TEXT("defeated") : GOTAGAS::IsIncapacitated(this) ? TEXT("incapacitated") : TEXT("too soon"));
+		return;
+	}
+	PlayDodgeCue(TEXT("server"));
+}
+
+bool AGOTAPlayerCharacter::PlayDodgeCue(const TCHAR* Why)
+{
+	// Only for a hero whose body maps the cue; every other hero's visible body is unchanged.
+	const UGOTAHeroBodyComponent* Body = FindComponentByClass<UGOTAHeroBodyComponent>();
+	const USkeletalMeshComponent* BodyMesh = Body ? Body->GetBodyMesh() : nullptr;
+	const UGOTARetargetAnimInstance* BodyAnim = BodyMesh ? Cast<UGOTARetargetAnimInstance>(BodyMesh->GetAnimInstance()) : nullptr;
+	const UGOTAHeroBodyAnimSet* Set = BodyAnim ? BodyAnim->AnimSet.Get() : nullptr;
+	const FSoftObjectPath CuePath(DodgeCuePath);
+	if (!Set || !Set->Actions.ContainsByPredicate([&](const FGOTABodyActionMap& M) { return M.SourceMontage.ToSoftObjectPath() == CuePath; }))
+	{
+		return false;
+	}
+	UAnimInstance* Frame = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!DodgeCue || !Frame)
+	{
+		UE_LOG(LogGOTANetGuard, Warning, TEXT("DODGE CUE %s: cue montage %s"), *GetName(), DodgeCue ? TEXT("has no frame to play on") : TEXT("not loaded"));
+		return false;
+	}
+	LastDodgeCueAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	// Its own slot group: an attack or block montage on the frame keeps running (and keeps its hit windows).
+	UAnimMontage* Before = Frame->GetCurrentActiveMontage();
+	Frame->Montage_Play(DodgeCue, 1.f);
+	FString Kept;
+	if (Before && Before != DodgeCue)
+	{
+		Kept = FString::Printf(TEXT(" (frame's %s %s)"), *Before->GetName(), Frame->Montage_IsPlaying(Before) ? TEXT("kept playing") : TEXT("STOPPED"));
+	}
+	UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s (%s, %s): %s%s"), *GetName(), Why, IsLocallyControlled() ? TEXT("owner") : TEXT("not owner"),
+		*DodgeCue->GetName(), *Kept);
+	return true;
+}
+
 void AGOTAPlayerCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	// Loaded with the pawn, never at the dodge (a load there would be a stall in the moment that matters).
+	DodgeCue = LoadObject<UAnimMontage>(nullptr, DodgeCuePath, nullptr, LOAD_NoWarn);
 	static bool bHudPatched = false;
 	if (!bHudPatched)
 	{

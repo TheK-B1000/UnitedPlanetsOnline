@@ -1,0 +1,12 @@
+# Ayla's Stand Dodge in multiplayer (2026-11-27): host and client both Ayla. Each dodges twice, 1.3 s apart. The owner
+# shows its own dodge at once and skips the server's copy; the other player sees it through the montage replicator;
+# the server validates the remote dodges itself. The client script dodges about 6 s after the host's dodges.
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 20
+gota.Net.MontageTrace 45
+gota.Net.LocalCallF DodgeInDirection 450
+wait 1.3
+gota.Net.LocalCallF DodgeInDirection 450
+wait 40
+quit

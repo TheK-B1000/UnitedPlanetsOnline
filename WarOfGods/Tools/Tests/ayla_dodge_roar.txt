@@ -1,0 +1,14 @@
+# Ayla's Stand Dodge (2026-11-28): the Quarry Behemoth's Phase II roar (the boss turns invulnerable) never plays her
+# dodge cue. The boss is the duel's AI slot; 500 of its 900 health puts it under the 50% Phase II line.
+r.MotionBlurQuality 0
+wait 4
+gota.Boss.Skip
+gota.Boss.AI 0
+wait 3
+gota.Net.MontageTrace 20
+gota.Boss.PlaceTarget 600 0
+gota.Duel.Hurt 1 500
+wait 6
+gota.Boss.Dump
+gota.Duel.State 0
+quit

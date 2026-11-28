@@ -27,7 +27,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UPROJECT = os.path.join(ROOT, "WarOfGods.uproject")
 EDITOR = os.environ.get("GOTA_EDITOR", r"K:\Program Files\Epic Games\UE_5.8\Engine\Binaries\Win64\UnrealEditor.exe")
 PACKAGE_DIR = os.environ.get("GOTA_PACKAGE_DIR", r"B:\Unreal\GOTA_Builds\Pass2_Paragon\Windows")
-LOGS = os.environ.get("GOTA_REGRESSION_LOGS", os.path.join(ROOT, "Saved", "AbilityRegression"))
+# Absolute: the game resolves a relative -abslog against its own binary folder, not this script's working directory
+# (2026-11-28: a relative GOTA_REGRESSION_LOGS sent every log under Engine/Binaries and the suite scored empty files).
+LOGS = os.path.abspath(os.environ.get("GOTA_REGRESSION_LOGS", os.path.join(ROOT, "Saved", "AbilityRegression")))
 QUARRY = "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.DuelGameMode?Mode=Duel?Arena=Quarry?BestOf=3"
 
 # (name, url-options, script, [(regex, expect)])  expect: True = must appear, False = must NOT appear, int = exact count, (lo, hi) = count in range.
@@ -42,7 +44,7 @@ NO_RELEASE_LOAD = [(r"(?s)Boss attack MoltenBoulder(?:(?!PROJECTILE MoltenBoulde
 # Multiplayer cases whose remote player is not the default UPA Warden: (client hero, client script).
 MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
-             "BossColdMP": ("Drakon", "boss_cold_mp_client.txt")}
+             "BossColdMP": ("Drakon", "boss_cold_mp_client.txt"), "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -310,12 +312,28 @@ CASES = {
         ("perfect dodge: a timed dodge protected, an early one not", "?Opponent=AI?Hero=Ayla?DevHeroes=1?Boss=QuarryBehemoth", "power_dodge.txt",
          [(r"PROJECTILE MoltenBoulder launched", 2), (r"Dodge arm \(\S+\): projectile lead=0\.\d+", 1),
           (r"PROJECTILE MoltenBoulder hit BP_Player\S+ after \d+ \(landed=1\)", 1), (r"Hero Ayla: body SK_Ayla applied", 1)] + NO_RELEASE_LOAD),
+        # Stand Dodge (2026-11-27): every real dodge plays the cue and her body shows Stand Dodge; two dodges 1.2 s apart both
+        # play; a dodge during an attack leaves the attack running on the frame; Divine Counter and Veiled never play it.
+        ("Stand Dodge on every dodge only; attack kept; counter and Veiled never", "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_dodge.txt",
+         [(r"CallF DodgeInDirection\(450\) on \S+ -> 1", 3),
+          (r"DODGE CUE BP_Player\S+ \(server, owner\): AM_GOTA_DodgeCue", 3),
+          (r"DODGE CUE BP_Player\S+ \(server, owner\): AM_GOTA_DodgeCue \(frame's Montage_SwordCombo kept playing\)", 1),
+          (r"STOPPED", False),
+          (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (2, 3)),
+          (r"MTRACE #\d+ \[server\] start AM_GOTA_DodgeCue on \S+ \(authority, player\)", 3),
+          (r"DIVINE COUNTER started by BP_Player", 1), (r"Veiled on -> IsInvincible=1", 1)]),
+        # Another hero's body maps no dodge cue: nothing plays, the dodge itself is unchanged.
+        ("boss Phase II roar: no dodge cue", "?Opponent=AI?Hero=Ayla?DevHeroes=1?Boss=QuarryBehemoth", "ayla_dodge_roar.txt",
+         [(r"Boss PHASE II at", 1), (r"DODGE CUE", False), (r"start AM_GOTA_DodgeCue", False)]),
+        ("another hero: no dodge cue", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_dodge.txt",
+         [(r"CallF DodgeInDirection\(450\) on \S+ -> 1", 3), (r"DODGE CUE", False), (r"start AM_GOTA_DodgeCue", False)]),
         ("a whole Duel as Ayla, start to result", "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_match.txt",
          [(r"Duel round 1 ACTIVE", 1), (r"Duel round \d end winner=", True), (r"Duel match complete outcome=", 1),
           (r"Ensure condition failed", False)]),
     ],
     "CombatVis": [],  # multiplayer only: both players see each other's (and their own) attacks, guards and hits
     "CombatVisAyla": [],  # multiplayer only: the same with UPA Warden hosting and Ayla as the remote player
+    "AylaDodgeMP": [],  # multiplayer only: each player's Stand Dodge seen by both, once, immediately by its owner
     "BossColdMP": [],  # multiplayer only: a cold-loaded first boulder at a remote defender, who sees its warning and dodges it
     "AylaMP": [],  # multiplayer only: Ayla against a remote Ayla in Duel
     "AylaHorde": [],  # multiplayer only: a remote Ayla dies and comes back at the next wave
@@ -486,6 +504,18 @@ MP_STATUS = {
     # Boss attack assets with a remote defender: the server holds the cold first boulder until its assets are ready and
     # throws three in full; the defender's screen has the assets ready, draws every boulder's warning lane, and the
     # first (cold) boulder is perfect-dodged.
+    # Stand Dodge in multiplayer, both Ayla: the host's own dodges and the client's (validated by the server) each play
+    # once on every screen; the owner shows its own at once and skips the server's copy; the observer plays it.
+    "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_host.txt",
+                    [(r"DODGE CUE BP_Player\S+ \(server, owner\): AM_GOTA_DodgeCue", 2),
+                     (r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2), (r"remote dodge not shown", False),
+                     (r"MTRACE #\d+ \[server\] start AM_GOTA_DodgeCue on \S+ \(authority, player\)", 4)],
+                    [(r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 2),
+                     (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): already playing, skipped", 2),
+                     (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(observer\): played", 2),
+                     (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
+                     (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
+                     (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
     "BossColdMP": ("Drakon", "boss_cold_mp_host.txt",
                    [(r"(?s)BOSS holds its attack until.*BOSS attack assets ready on BP_Boss\S+ \(authority\).*Boss attack MoltenBoulder", True),
                     (r"PROJECTILE MoltenBoulder launched by BP_Boss\S+", 3),

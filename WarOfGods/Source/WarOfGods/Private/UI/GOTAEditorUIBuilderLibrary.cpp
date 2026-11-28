@@ -32,6 +32,11 @@
 #include "NavMesh/RecastNavMesh.h"
 #include "Editor.h"
 #include "EngineUtils.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Animation/Skeleton.h"
+#include "EdGraphSchema_K2.h"
+#include "K2Node_MacroInstance.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogGOTAEditorUI, Log, All);
 
@@ -285,6 +290,138 @@ int32 UGOTAEditorUIBuilderLibrary::RemoveDeadFunctionCalls(UBlueprint* Blueprint
 	}
 	UE_LOG(LogTemp, Log, TEXT("RemoveDeadFunctionCalls %s %s: removed %d"), *GetNameSafe(Blueprint), *FunctionName.ToString(), Removed);
 	return Removed;
+}
+
+int32 UGOTAEditorUIBuilderLibrary::InsertCallAfterMacro(UBlueprint* Blueprint, FName EventName, FName MacroPin, UClass* FunctionClass, FName FunctionName)
+{
+	UFunction* Function = FunctionClass ? FunctionClass->FindFunctionByName(FunctionName) : nullptr;
+	if (!Blueprint || !Function)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("InsertCallAfterMacro: missing blueprint or function %s"), *FunctionName.ToString());
+		return -1;
+	}
+	TArray<UEdGraph*> Graphs;
+	Blueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* Graph : Graphs)
+	{
+		TArray<UK2Node_CustomEvent*> Events;
+		Graph->GetNodesOfClass(Events);
+		for (UK2Node_CustomEvent* Event : Events)
+		{
+			if (!Event || Event->CustomFunctionName != EventName)
+			{
+				continue;
+			}
+			UEdGraphPin* EventThen = Event->FindPin(UEdGraphSchema_K2::PN_Then);
+			UK2Node_MacroInstance* Macro = EventThen && EventThen->LinkedTo.Num() == 1 ? Cast<UK2Node_MacroInstance>(EventThen->LinkedTo[0]->GetOwningNode()) : nullptr;
+			UEdGraphPin* Out = Macro ? Macro->FindPin(MacroPin, EGPD_Output) : nullptr;
+			if (!Out)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("InsertCallAfterMacro: %s does not start with a macro that has output %s"), *EventName.ToString(), *MacroPin.ToString());
+				return -2;
+			}
+			// Already inserted?
+			if (Out->LinkedTo.Num() == 1)
+			{
+				if (const UK2Node_CallFunction* Existing = Cast<UK2Node_CallFunction>(Out->LinkedTo[0]->GetOwningNode());
+					Existing && Existing->FunctionReference.GetMemberName() == FunctionName)
+				{
+					UE_LOG(LogTemp, Log, TEXT("InsertCallAfterMacro %s: %s already follows the macro"), *EventName.ToString(), *FunctionName.ToString());
+					return 0;
+				}
+			}
+			const TArray<UEdGraphPin*> Previous = Out->LinkedTo;
+			Graph->Modify();
+			UK2Node_CallFunction* Call = NewObject<UK2Node_CallFunction>(Graph);
+			Call->CreateNewGuid();
+			Call->SetFromFunction(Function);
+			Call->NodePosX = Macro->NodePosX + 260;
+			Call->NodePosY = Macro->NodePosY + 160;
+			Graph->AddNode(Call, false, false);
+			Call->PostPlacedNewNode();
+			Call->AllocateDefaultPins();
+			UEdGraphPin* CallExec = Call->GetExecPin();
+			UEdGraphPin* CallThen = Call->GetThenPin();
+			Out->BreakAllPinLinks();
+			Out->MakeLinkTo(CallExec);
+			for (UEdGraphPin* Next : Previous)
+			{
+				CallThen->MakeLinkTo(Next);
+			}
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+			FKismetEditorUtilities::CompileBlueprint(Blueprint);
+			UE_LOG(LogTemp, Log, TEXT("InsertCallAfterMacro %s: %s inserted after %s.%s (then %d node(s))"), *EventName.ToString(), *FunctionName.ToString(),
+				*Macro->GetNodeTitle(ENodeTitleType::ListView).ToString(), *MacroPin.ToString(), Previous.Num());
+			return 1;
+		}
+	}
+	UE_LOG(LogTemp, Warning, TEXT("InsertCallAfterMacro: event %s not found"), *EventName.ToString());
+	return -3;
+}
+
+UAnimMontage* UGOTAEditorUIBuilderLibrary::BuildCosmeticMontage(UAnimSequenceBase* Source, const FString& PackagePath, const FString& AssetName, FName SlotName,
+	FName SlotGroup, float Length, float BlendIn, float BlendOut)
+{
+	USkeleton* Skeleton = Source ? Source->GetSkeleton() : nullptr;
+	if (!Skeleton || Length <= 0.f)
+	{
+		return nullptr;
+	}
+	// The slot in a group of its own: a montage only stops montages of its own group.
+	if (Skeleton->GetSlotGroupName(SlotName) != SlotGroup)
+	{
+		Skeleton->Modify();
+		Skeleton->AddSlotGroupName(SlotGroup);
+		Skeleton->SetSlotGroupName(SlotName, SlotGroup);
+		UPackage* SkelPackage = Skeleton->GetOutermost();
+		SkelPackage->MarkPackageDirty();
+		FSavePackageArgs SkelArgs;
+		SkelArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		UPackage::SavePackage(SkelPackage, Skeleton, *FPackageName::LongPackageNameToFilename(SkelPackage->GetName(), FPackageName::GetAssetPackageExtension()), SkelArgs);
+	}
+	const FString LongName = PackagePath / AssetName;
+	UPackage* Package = CreatePackage(*LongName);
+	UAnimMontage* Montage = FindObject<UAnimMontage>(Package, *AssetName);
+	const bool bNew = Montage == nullptr;
+	if (bNew)
+	{
+		Montage = NewObject<UAnimMontage>(Package, *AssetName, RF_Public | RF_Standalone);
+	}
+	Montage->Modify();
+	Montage->SetSkeleton(Skeleton);
+	const float SegmentLength = FMath::Min(Length, Source->GetPlayLength());
+	Montage->SlotAnimTracks.Reset();
+	FSlotAnimationTrack& Track = Montage->SlotAnimTracks.AddDefaulted_GetRef();
+	Track.SlotName = SlotName;
+	FAnimSegment Segment;
+	Segment.SetAnimReference(Source, true);
+	Segment.AnimStartTime = 0.f;
+	Segment.AnimEndTime = SegmentLength;
+	Segment.AnimPlayRate = 1.f;
+	Segment.StartPos = 0.f;
+	Segment.LoopingCount = 1;
+	Track.AnimTrack.AnimSegments.Add(Segment);
+	Montage->CompositeSections.Reset();
+	FCompositeSection Section;
+	Section.SectionName = TEXT("Default");
+	Section.SetTime(0.f);
+	Montage->CompositeSections.Add(Section);
+	Montage->SetCompositeLength(SegmentLength);
+	Montage->BlendIn.SetBlendTime(BlendIn);
+	Montage->BlendOut.SetBlendTime(BlendOut);
+	Montage->bEnableAutoBlendOut = true;
+	Montage->PostEditChange();
+	if (bNew)
+	{
+		FAssetRegistryModule::AssetCreated(Montage);
+	}
+	Package->MarkPackageDirty();
+	FSavePackageArgs Args;
+	Args.TopLevelFlags = RF_Public | RF_Standalone;
+	UPackage::SavePackage(Package, Montage, *FPackageName::LongPackageNameToFilename(LongName, FPackageName::GetAssetPackageExtension()), Args);
+	UE_LOG(LogTemp, Log, TEXT("BuildCosmeticMontage %s: %.2fs of %s, slot %s in group %s (blend %.2f/%.2f)"), *LongName, SegmentLength, *Source->GetName(),
+		*SlotName.ToString(), *Skeleton->GetSlotGroupName(SlotName).ToString(), BlendIn, BlendOut);
+	return Montage;
 }
 
 bool UGOTAEditorUIBuilderLibrary::BuildEditorNavigation()

@@ -54,10 +54,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "GOTA|Presentation")
 	float LocalParrySlowMoSeconds = 0.25f;
 
+	/**
+	 * Presentation only. BP_Player's DodgeToLocation calls this right after its DoOnce gate, so it runs exactly when a
+	 * dodge happens, on the machine that performs it (the owning player, or the server for its own and AI pawns), and
+	 * never for other invulnerability (Divine Counter, Veiled, a boss roar). A hero whose body maps the dodge cue
+	 * montage (Ayla: her shortened Stand Dodge) plays it at once on this machine; a remote owner also tells the server,
+	 * which validates the dodge independently and plays it there, so UGOTAMontageReplicator shows it to every other
+	 * player. The dodge itself (teleport, invulnerability, perfect dodge, collision) is untouched.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GOTA|Presentation")
+	void NotifyDodgePerformed();
+
+	/** The dodge cue montage (/Game/Animations/Cosmetic/AM_GOTA_DodgeCue): its own slot group, so it never stops a combat montage. */
+	static const TCHAR* DodgeCuePath;
+
 	/** What W_PlayerHUD's health bar answers right now, 0 to 1. Negative when unreadable: -2 no HUD, -3 not on screen, -4 another player's HUD is on this screen. For the test log. */
 	float ReadHudHealthBar() const;
 
 protected:
+	/** A remote owner's dodge, for its presentation on the server (and from there, everyone else). */
+	UFUNCTION(Server, Unreliable)
+	void Server_DodgePerformed();
+	/** Plays the dodge cue if this hero's body maps it. Why: "local", "server" (for the log). */
+	bool PlayDodgeCue(const TCHAR* Why);
+	/** Server: the last accepted dodge cue (rate limit: BP_Player re-arms its dodge 1 s after the last one). */
+	double LastDodgeCueAt = -100.0;
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> DodgeCue;
+
 	/** False = drop the call. Only consulted on the server for SR_* functions. */
 	bool ValidateServerRPC(const UFunction* Function, void* Parms);
 	bool IsDefendingNow() const;
