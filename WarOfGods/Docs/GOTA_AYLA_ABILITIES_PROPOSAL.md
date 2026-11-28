@@ -1,0 +1,192 @@
+# Ayla, Checkpoint 3: ability design proposal
+
+**Status: proposal for author approval (2026-11-28). Nothing here is implemented, and no number is approved.**
+
+The playable kit is her character card's five abilities (`Tools/GOTA_HeroContent.py`), decided by the author on 2026-11-28. The Story Bible (Part XI) is supporting lore. Its Thousand Blades and Living Arsenal concepts are used below. Its other abilities are listed under [Canon differences](#canon-differences), unresolved.
+
+| Card ability | Card text |
+|---|---|
+| Iron Sense | "Detect metal, reveal enemies and weak points." |
+| Thousand Blades | "Control metal fragments." |
+| Cybernetic Overdrive | "Increase speed, strength and reflexes." |
+| Living Arsenal | "Shape metal weapons and defenses." |
+| Iron Dominion | "Control all metal in the arena." |
+
+## One system, not five buttons
+
+Her power grows in the order of her arc: **sense metal → control fragments → shape weapons → command the battlefield.** Three rules tie the abilities together.
+
+1. **Iron fragments are her resource.** They are a visible count from 0 to 6, shown orbiting her and as pips on her HUD. Thousand Blades and Living Arsenal spend them. Iron Sense and good defense earn them. Cybernetic Overdrive speeds their return. Iron Dominion fills them and makes them free. They are separate from Divine Momentum, which stays the shared ultimate resource.
+2. **Guard held means the defensive form.** Thousand Blades and Living Arsenal each have an attack form and a defense form. Pressing the ability while blocking picks the defense form; otherwise it is the attack form. The server reads the block state it already has, so input still sends only a slot number.
+3. **Her defense creates her offense.** Blocking, parrying and perfect dodges earn fragments and reveal weak points. That fits the Story Bible's "aggression → opportunity" and its Control / Counterattack role.
+
+How fragments are earned (proposed):
+
+| Source | Fragments |
+|---|---|
+| Passive regeneration, after 3 s with none spent | +1 every 2 s |
+| Blocking a hit | +1 |
+| Parry | +2 |
+| Perfect dodge | +2 |
+| Cybernetic Overdrive active | Regeneration twice as fast |
+| Inside Iron Dominion | Refilled to 6 every second |
+
+**The four-slot limit.** An ability set holds four slots (E, R, C, V; slot 3 is the ultimate by convention), and her card has five abilities. Recommendation: **Iron Sense is a passive** with no slot, and the other four take E, R, C and V, with Iron Dominion as the ultimate on V. The alternative is a fifth input for an active Iron Sense pulse, which would be new input and HUD work for every hero layout.
+
+## Iron Sense (passive, recommended)
+
+**Fantasy.** She feels every piece of metal near her: armour, weapons, augmentation and the seams where they join.
+
+| Field | Proposal |
+|---|---|
+| Activation | Passive, always on. Recommended over an active pulse because of the slot limit |
+| Detection | Enemies within 12 m get a faint metal outline, **on her screen only**. In PvP, only within 8 m and never through more than one wall |
+| Weak point | When she blocks, parries or perfect-dodges an attack, **the attacker is Exposed** for 3 s: the existing `Vulnerable` status at 0.15 (+15% damage taken from every source). Everyone sees a mark on the exposed fighter, so allies can capitalize |
+| Exposure rule | One exposure per target, refreshed but not stacked. The existing `GOTA.Immunity.Vulnerable` blocks it. Bosses: 0.08 |
+| Also | The same block, parry or dodge earns fragments (table above) |
+| Cost and cooldown | None. An internal 1 s limit per target stops multi-hit attacks from re-applying it |
+| Animation | None for the passive. A short head turn on exposure, if a clip is found |
+| Networking | Server: exposure status and mark (existing status replication and HUD). Client: the outline is local presentation from replicated positions, so no information is sent that the client doesn't already have |
+| Counterplay | Don't attack into her guard; feint, or attack from outside her detection. An exposed fighter can back off for 3 s or cleanse |
+| Interactions | Thousand Blades volleys seek an exposed target first. Living Arsenal's Spear pierces an exposed target's block. Iron Dominion exposes everyone inside it |
+
+The detection outline is the part to weigh most carefully in PvP: even limited to 8 m with one wall, it is information. Option: detection only in PvE, exposure everywhere.
+
+## Thousand Blades (E)
+
+**Fantasy.** The Story Bible's orbiting fragments, either **directed projectiles or a defensive perimeter**. The two forms are meant to feel different: the attack is spent at once and aimed, the defense lasts and reacts.
+
+| Field | Volley (attack, not blocking) | Perimeter (defense, while blocking) |
+|---|---|---|
+| Activation | Press | Press while guard is held |
+| Targeting | The target in front, within a 40° cone; an exposed target first. No target: fires straight ahead | Self |
+| Cost | All orbiting fragments, at least 2 | All orbiting fragments, at least 2 |
+| Effect | Fires one fragment per 0.08 s at the target, each a projectile through the existing delivery path (`AGOTAProjectile`) | Fragments lock into a ring for 5 s. Each one **intercepts one incoming projectile** (boulder, volley, any delivery projectile) and is spent |
+| Range / size | 1200 cm | Ring of 120 cm |
+| Damage / protection | 5 per fragment, so 10 to 30. Blockable, dodgeable (projectile rule), no stagger | Also `Shielded` 6 per fragment against melee, for the same 5 s |
+| Cast | 0.2 s, recovery 0.3 s, interruptible | 0.1 s, not interruptible (it is a guard) |
+| Cooldown | 6 s | 10 s; the two forms share a cooldown |
+| Animation | `mage_soell_cast_4` (one-arm cast). Needs a hand-forward pose; a new clip is preferable | `Block5` upper body, already her guard |
+| Networking | Server-only projectiles (existing); clients draw from initial state. The fragment count is a replicated integer; the orbit is drawn locally from it | Ring and intercepts decided on the server; each intercept is multicast as an impact |
+| Counterplay | Block or sidestep the stream; Veiled ignores it. Since it spends everything, baiting a volley leaves her empty | Melee goes through the shield after it breaks. Wait 5 s, or use area damage, which the ring does not intercept |
+| Interactions | Fragments come from Iron Sense, block and parry. Overdrive refills them faster. Inside Iron Dominion, the volley costs 0 and fires 6 | Perimeter plus Living Arsenal's Shield is her strongest defense, and it uses every fragment she has |
+
+New code: projectile interception by the perimeter (the delivery sweep must check a perimeter owner), the fragment counter, and the orbit visual.
+
+## Cybernetic Overdrive (C)
+
+**Fantasy.** She pushes her augmented body past its limit, then pays for it.
+
+| Field | Proposal |
+|---|---|
+| Activation | Press. Self. Usable while moving |
+| Duration | 6 s |
+| Effect | `Hasted` 0.25 (25% faster). `Empowered` 0.20 (+20% ability damage). Fragment regeneration twice as fast. **Reflexes:** the projectile perfect-dodge window grows from 0.35 s to 0.45 s |
+| Cost | 15% of current health (never fatal: cannot drop below 1). No momentum |
+| Trade-off: Burnout | When it ends: 3 s of `Slowed` 0.30 and `Vulnerable` 0.10, and no fragment regeneration. Cancelling early doesn't avoid Burnout |
+| Cooldown | 20 s, starting when Burnout ends |
+| Cast | 0.15 s, not interruptible |
+| Animation | `Motivational_Cheer` (fist pump) or a new short power-up clip. Visual: a pulse along her cybernetic arms |
+| Networking | Statuses through the existing system. The dodge-window change is server-side in the delivery's dodge check, read from a status tag. The health cost goes through her own damage system, so it is attributed and shown |
+| Counterplay | Survive 6 s: kite, block, Veiled. Then punish Burnout, a 3 s window where she is slow and takes more damage |
+| Interactions | Feeds Thousand Blades faster. Doesn't stack with Iron Dominion's free fragments (no extra effect). Overdrive then Dominion is her all-in; Burnout then lands inside her own ultimate's tail |
+
+The wider dodge window is the only proposed change to a protection rule. It applies only to projectiles (the delivery path), not to the Blueprint's 0.2 s dodge invulnerability. Approve it separately, or drop it and keep Overdrive to speed and power.
+
+## Living Arsenal (R)
+
+**Fantasy.** The Story Bible's "reshape available metal into swords, spears, shields and strikers mid-fight." The weapon she forms depends on the situation, under one readable rule.
+
+| Form | When | Effect (proposed) | Cost |
+|---|---|---|---|
+| **Spear** | Pressed with the target 3 to 6 m away | A thrust line 600 cm long and 60 cm wide; 18 damage, knockback 400. **Pierces an exposed target's block** | 3 fragments |
+| **Striker** | Pressed with the target within 3 m | Three gauntlet strikes 0.2 s apart, 7 each, in a 110° arc; the last staggers | 3 fragments |
+| **Shield** | Pressed while blocking | Forged plate: `Fortified` 0.25 for 4 s; her block also reflects 50% of blocked melee damage to the attacker | 2 fragments |
+
+| Field | Proposal |
+|---|---|
+| Switching rule | Guard decides Shield; otherwise distance decides Spear or Striker. The HUD shows the form the next press would make |
+| No fragments | Refused (`Denied: Fragments`), like any other refusal |
+| Cooldown | 5 s shared between forms, so she can't chain Striker into Spear |
+| Cast / recovery | Spear 0.35 / 0.45. Striker 0.15 / 0.4. Shield 0.1 / 0.1 |
+| Animation | Striker: `Triple_Combo_Attack_InPlace` (already hers; timing to pin). Spear: `Grip_and_Throw_Down` is the closest; a thrust clip is needed. Shield: `Block5`. The forged weapons themselves need meshes: none exist |
+| Networking | Existing ability kinds on the server: Spear is a narrow `MeleeArc` or new line shape; Striker is `MultiHit`; Shield is `SelfGuard`. The form is chosen on the server, from the server's distance and block state |
+| Counterplay | Spear: sidestep the line or close the distance (then it's Striker). Striker: block it (blockable) or keep 3 m away. Shield: stop hitting her guard, or use abilities, which the reflection doesn't cover |
+| Interactions | Spends the same fragments as Thousand Blades, so it's one or the other. Iron Sense's exposure lets the Spear break a guard. Inside Iron Dominion, forms cost nothing and the cooldown halves |
+
+New code: the context selection, the Spear's line shape (if `MeleeArc` can't express a narrow line), and the reflection on block. Forged weapon meshes are an art need.
+
+## Iron Dominion (V, ultimate candidate)
+
+**Fantasy.** "Control all metal in the arena," within a bounded area and duration, with counterplay. Per the Story Bible's rule for her power, it commands metal, never minds: no enemy is controlled.
+
+| Field | Proposal (as the ultimate) |
+|---|---|
+| Activation | Press. Costs 100 Divine Momentum, like the other ultimates |
+| Area | A dome of radius 700 cm centred where she casts it; it stays in place and doesn't follow her |
+| Arming | 0.8 s ring on the ground before it takes effect: a visible telegraph |
+| Duration | 6 s |
+| Effect on enemies inside | `Slowed` 0.30. **Exposed** (Iron Sense) for as long as they are inside. Every second, a fragment strike on each: 6 damage, blockable, no stagger. Their projectiles entering the dome are torn apart (destroyed) |
+| Effect on Ayla inside | Fragments refill to 6 every second. Thousand Blades and Living Arsenal cost nothing, and Living Arsenal's cooldown halves |
+| Bosses | Slow 0.15, no projectile capture of boss attacks that are not delivery projectiles; strikes at half damage |
+| Cooldown | 45 s |
+| Cast | 0.6 s, not interruptible |
+| Animation | Nothing suitable: a two-arm raising clip is needed. `mage_soell_cast_3` is a placeholder |
+| Networking | An existing effect zone (`AGOTAEffectZone`, server timer) for the pulses and slow; projectile capture is a server check in the delivery sweep; the dome visual is drawn from the zone's replicated start |
+| Counterplay | Leave the dome during its 0.8 s arming or after: it doesn't follow her. Block the strikes. Veiled ignores it. Pull her out of it, since her bonuses only apply inside |
+| Interactions | The payoff of the whole kit: exposure, free fragments and free weapons for 6 s. Overdrive before it stacks speed with free resources, with Burnout as the price |
+
+**Not an ultimate (alternative).** 40 s cooldown, no momentum, radius 500, 4 s, no projectile capture, fragments not refilled. It is then a strong area-control skill, and her ultimate slot would be open for a later canon decision (see The Choosing below). Recommendation: make it the ultimate. It is the end point of her arc on the card, and the kit is built to pay off inside it.
+
+## Numbers in context (all proposed)
+
+| | Ayla proposal | Comparable existing |
+|---|---|---|
+| Strongest single hit | Spear 18 | Inferno Slam 22, Molten Strike 22 |
+| Burst | Volley 30 (6 fragments, all spent) | Mind Spike 27 (3 × 9) |
+| Self-defense | Perimeter up to 36 shield + intercepts; Arsenal Shield 25% for 4 s | Void Shield 1.3 s Veiled + 25 shield |
+| Ultimate | 6 s area, 6 dmg/s per enemy, slow, exposure | Soul Drain 18 + Dread 4 s |
+| Health | Proposed `MaxHealthScale` 0.95 | Nyx 0.85, Varoth 1.05 |
+
+## Progression
+
+- **Story (Ch.9 first unlock, then replay).** Her arc order on unlock: Iron Sense and Thousand Blades from the first scripted control; Living Arsenal and Cybernetic Overdrive after the construct falls; Iron Dominion for the Sovereign Crown fight. That matches "sense → control → shape → command".
+- **PvE Horde and Boss Rush.** The full kit.
+- **PvP.** The Story Bible asks for a normalized profile. Proposed: detection off or 8 m, fragments max 4, Dominion radius 550, Overdrive health cost 20%. Ranked stays restricted until balance is verified, as the Bible says.
+
+## Multiplayer summary
+
+Unchanged contract: a client sends only a slot number. The server checks round, alive, busy, cooldown, momentum, **fragments**, target, range and sight; it decides every hit, status and fragment change. New replicated state is one fragment count per fighter, plus the form preview (derivable on the client). Presentation uses the existing multicasts and delivery replication. Nothing Ayla does needs a second damage, status or health path.
+
+## New work this would need
+
+| Area | Work |
+|---|---|
+| Code | Fragment resource on the ability component (replicated, HUD pips, `Denied: Fragments`). Guard-held form selection. Distance-based Arsenal form. Perimeter projectile interception. Block reflection. Exposure on block/parry/perfect dodge. Overdrive's projectile dodge window. Dominion projectile capture |
+| Art and animation | Orbiting fragment visual. Forged spear, striker and shield meshes. Dome and arming ring. Clips: hand-forward cast, spear thrust, two-arm Dominion raise, optional power-up |
+| Audio | Metal sounds for fragments, forging, intercepts, the dome |
+| Tests | One regression group per ability (hit/miss, refusal including fragments, form choice, interrupt, multiplayer presentation), plus Dominion counterplay (leaving during arming) and Overdrive's Burnout |
+
+Suggested order, once approved: fragments and Iron Sense first (everything depends on them), then Thousand Blades, Living Arsenal, Cybernetic Overdrive, Iron Dominion.
+
+## Canon differences
+
+Recorded for a later canon decision. Nothing is deleted from the Story Bible, and nothing is added to the playable kit.
+
+| Story Bible concept | Card equivalent | Note |
+|---|---|---|
+| **Iron Reversal**: perfect parry with formed metal; kinetic energy into a counterstrike | None by name | Close in spirit to Iron Sense's exposure on parry and to Living Arsenal's Shield reflection. Could become a parry upgrade later |
+| **Savee's Intervention**: intercept, mark, precision metal bursts | None | Savee is her companion; not on the card. Overlaps Perimeter (intercept) and Iron Sense (mark) |
+| **The Choosing** (ultimate): peak Resonance state; hostile restraint systems fracture; dismantles imposed control | Iron Dominion is the card's candidate | Different fantasies: The Choosing frees, Dominion commands metal. If The Choosing becomes her ultimate, Dominion falls back to its non-ultimate version above |
+| Signature defense "Iron parry" | Her existing shared parry | Unchanged |
+
+## Decisions needed from the author
+
+1. Iron Sense as a passive (recommended), or a fifth active input.
+2. The fragment resource (the system's spine): approve it, or change its sources.
+3. "Guard held means the defensive form" as the rule for Thousand Blades and Living Arsenal.
+4. Living Arsenal's distance-based form choice, or an explicit cycle.
+5. Cybernetic Overdrive's wider projectile dodge window (a protection rule), or speed and power only.
+6. Iron Dominion as the ultimate (recommended), or its non-ultimate version.
+7. Iron Sense detection in PvP, or PvE only.
+8. The proposed numbers, as starting points for playtesting.
