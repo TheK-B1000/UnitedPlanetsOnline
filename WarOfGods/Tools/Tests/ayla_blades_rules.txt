@@ -1,0 +1,83 @@
+# Ayla Checkpoint 3.2 (2026-11-28): Thousand Blades rules in Duel against the frozen AI champion, regeneration paused.
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600 1
+gota.Iron.Regen off
+wait 1
+# 1. refusal: 1 fragment is fewer than 2 -> denied, nothing spent, no cooldown. The orbit draws 1 piece.
+gota.Iron.Set 1
+wait 0.3
+gota.Ability.Use 0 0
+wait 0.3
+gota.Iron.Dump
+gota.Ability.Dump
+# 2. Volley: 4 fragments -> 4 blades at the champion 6 m ahead, all spent, cooldown 6 s
+gota.Iron.Set 4
+gota.Ability.Use 0 0
+wait 1.5
+gota.Iron.Dump
+gota.Ability.Dump
+# 3. on cooldown: refused, fragments kept
+gota.Iron.Set 3
+gota.Ability.Use 0 0
+wait 0.3
+gota.Iron.Dump
+# 4a. an exposed target is chosen (and reported as exposed)
+gota.Ability.ResetCooldowns
+gota.Ability.Status 1 Vulnerable 3 0.15 0
+gota.Iron.Set 2
+gota.Ability.Use 0 0
+wait 1.5
+# 4b. nobody in the 40 degree cone: the volley flies straight ahead and hits nobody
+gota.Ability.ResetCooldowns
+gota.Ability.Place 600 1 1000
+gota.Iron.Set 2
+gota.Ability.Use 0 0
+wait 1.5
+# 5. Perimeter: one block press; the cast inside the parry window leaves block and parry state alone
+gota.Ability.ResetCooldowns
+gota.Ability.Place 600 1
+wait 0.5
+gota.Iron.Set 3
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Duel.State 0
+gota.Ability.Use 0 0
+gota.Duel.State 0
+wait 0.25
+gota.Duel.State 0
+wait 0.6
+gota.Duel.State 0
+gota.Iron.Dump
+gota.Ability.Dump
+# 6. four hostile delivery projectiles: three intercepted by the ring, the fourth reaches her (Shielded 18 absorbs it)
+gota.Ability.Projectile 1 None 10 1500
+wait 0.6
+gota.Ability.Projectile 1 None 10 1500
+wait 0.6
+gota.Ability.Projectile 1 None 10 1500
+wait 0.6
+gota.Ability.Projectile 1 None 10 1500
+wait 1
+gota.Iron.Dump
+# 7. expiry: an unspent ring ends after 5 s
+gota.Ability.ResetCooldowns
+gota.Iron.Set 2
+gota.Net.LocalCall StartBlock
+wait 0.3
+gota.Ability.Use 0 0
+wait 5.5
+gota.Iron.Dump
+# 8. defeat clears the ring and the fragments
+gota.Ability.ResetCooldowns
+gota.Iron.Set 3
+gota.Net.LocalCall StartBlock
+wait 0.3
+gota.Ability.Use 0 0
+wait 0.5
+gota.Net.Hurt 0 999
+wait 1
+gota.Iron.Dump
+wait 2
+quit

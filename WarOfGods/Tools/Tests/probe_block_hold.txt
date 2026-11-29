@@ -1,0 +1,29 @@
+# Checkpoint 3.2 pre-check, control for probe_block_cast.txt (2026-11-28): one StartBlock and no cast. How long does a
+# held block (no re-press, no StopBlock) stay up on its own?
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Ability.Place 600 1
+wait 1
+gota.Net.LocalCall StartBlock
+wait 0.6
+gota.Duel.State 0
+wait 0.4
+gota.Duel.State 0
+wait 0.2
+gota.Duel.State 0
+wait 0.2
+gota.Duel.State 0
+wait 0.3
+gota.Duel.State 0
+wait 0.5
+gota.Duel.State 0
+wait 1
+gota.Duel.State 0
+wait 2
+gota.Duel.State 0
+gota.Net.LocalCall StopBlock
+wait 0.5
+gota.Duel.State 0
+wait 1
+quit

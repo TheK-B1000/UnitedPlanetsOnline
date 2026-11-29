@@ -195,7 +195,24 @@ HEROES = {
     # The fragment mesh and material are TEMPORARY engine stand-ins until final art.
     "Ayla": dict(health=1.0, gap=3.5, look=LOOK.TITAN, iron_fragments=6,
                  iron_mesh="/Engine/BasicShapes/Cone.Cone", iron_material="/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial",
-                 abilities=[]),
+                 abilities=[
+        # Checkpoint 3.2. Card: "Control metal fragments." Spends ALL fragments (at least 2). Not guarding: Volley, one
+        # 5-damage blockable, dodgeable, non-staggering projectile per fragment, 0.08 s apart, at the target in a 40 deg
+        # cone within 12 m (an exposed one first; none: straight ahead); cast 0.2 s interruptible, recovery 0.3 s,
+        # cooldown 6 s. Guarding (the server's own block state): Perimeter, a 120 cm ring for 5 s that intercepts one
+        # hostile delivery projectile per fragment, plus Shielded 6 per fragment; cast 0.1 s, not interruptible,
+        # cooldown 10 s (shared slot). Provisional numbers. FX are TEMPORARY stand-ins from the Paragon packs.
+        dict(id="ThousandBlades", name="Thousand Blades", short="Thousand Blades", kind=K.IRON_BLADES,
+             desc="Control metal fragments. Spends every fragment: fire them at the target, or, while guarding, lock them into a ring that intercepts projectiles.",
+             damage=5, cooldown=6, cast=0.2, recovery=0.3, range=1200, arc=40, interval=0.08, hit_response="None",
+             fragments_min=2, projectile_speed=2400, projectile_radius=20,
+             guard_cast=0.1, guard_cooldown=10, guard_duration=5, guard_radius=120, guard_shield=6,
+             anim="/Game/Characters/Ayla/Animations/AS_Ayla_mage_soell_cast_4", rate=1.6,
+             projectile_fx=GDFX + "Primary/FX/P_Gideon_Primary_Projectile",
+             impact_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/p_Countess_BladeSiphon_HitFX",
+             guard_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/P_Countess_BladeSiphon_RingFX", fx_scale=0.6, kick=0.2,
+             ai=dict(priority=1.0, min=200, max=1100)),
+    ]),
 }
 
 
@@ -311,7 +328,19 @@ def build_set(hero, cfg):
                 window = float(a["cast"]) + float(a["recovery"]) + float(a.get("hits", 1) - 1) * float(a.get("interval", 0.15))
                 rate = min(max(anim.get_play_length() / max(window, 0.2), 1.0), 2.2)
                 d.set_editor_property("anim_play_rate", rate)
-        for key, prop, cls in (("cast_fx", "cast_fx", "fx"), ("impact_fx", "impact_fx", "fx"), ("cast_sfx", "cast_sound", "sound"), ("impact_sfx", "impact_sound", "sound")):
+        # Ayla, Checkpoint 3: iron fragments and guard forms (unused by every other kind).
+        d.set_editor_property("fragment_cost_min", int(a.get("fragments_min", 0)))
+        d.set_editor_property("projectile_speed", float(a.get("projectile_speed", 2400)))
+        d.set_editor_property("projectile_radius", float(a.get("projectile_radius", 20)))
+        d.set_editor_property("guard_cast_time", float(a.get("guard_cast", 0.1)))
+        d.set_editor_property("guard_cooldown", float(a.get("guard_cooldown", 0)))
+        d.set_editor_property("guard_duration", float(a.get("guard_duration", 5)))
+        d.set_editor_property("guard_radius", float(a.get("guard_radius", 120)))
+        d.set_editor_property("guard_shield_per_fragment", float(a.get("guard_shield", 0)))
+        if a.get("hit_response"):
+            d.set_editor_property("hit_response", a["hit_response"])
+        for key, prop, cls in (("cast_fx", "cast_fx", "fx"), ("impact_fx", "impact_fx", "fx"), ("cast_sfx", "cast_sound", "sound"), ("impact_sfx", "impact_sound", "sound"),
+                               ("projectile_fx", "projectile_fx", "fx"), ("guard_fx", "guard_fx", "fx")):
             asset = find_asset(a.get(key), cls)
             if asset:
                 ok_type = isinstance(asset, unreal.ParticleSystem) if cls == "fx" else isinstance(asset, unreal.SoundBase)

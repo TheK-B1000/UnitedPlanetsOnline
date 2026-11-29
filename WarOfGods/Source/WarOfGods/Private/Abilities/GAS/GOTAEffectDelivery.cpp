@@ -4,6 +4,7 @@
 #include "Abilities/GAS/GOTAAbilitySystemComponent.h"
 #include "Abilities/GAS/GOTAStatusEffects.h"
 #include "Abilities/GOTAHeroAbilityComponent.h"
+#include "Abilities/GOTAIronFragmentComponent.h"
 #include "Arenas/Duel/DuelGameState.h"
 #include "Arenas/Duel/GOTADuelCombat.h"
 #include "Combat/GOTACombatLive.h"
@@ -566,6 +567,8 @@ void AGOTAProjectile::Tick(float DeltaSeconds)
 		}
 		float CapRadius, CapHalf;
 		CapsuleOf(P, CapRadius, CapHalf);
+		// Ayla's Perimeter (Thousand Blades): her ring catches a hostile projectile at its radius, before it reaches her.
+		CapRadius = FMath::Max(CapRadius, UGOTAIronFragmentComponent::PerimeterRadiusFor(P));
 		const FVector Centre = P->GetActorLocation();
 		const FVector Closest = FMath::ClosestPointOnSegment(Centre, From, PathEnd);
 		if (FVector::Dist2D(Closest, Centre) <= CollisionRadius + CapRadius && FMath::Abs(Closest.Z - Centre.Z) <= CollisionRadius + CapHalf)
@@ -584,6 +587,17 @@ void AGOTAProjectile::Tick(float DeltaSeconds)
 		DodgedBy.Add(Best);
 		UE_LOG(LogGOTADelivery, Log, TEXT("PROJECTILE %s perfect-dodged by %s"), *Payload.Label.ToString(), *GetNameSafe(Best));
 		Best = nullptr;
+	}
+	if (Best && UGOTAIronFragmentComponent::TryIntercept(Best, Payload.Label))
+	{
+		// One perimeter charge spent; the projectile stops at the ring and deals nothing (a perfect dodge, checked first,
+		// spends no charge).
+		const FVector HitAt = From + Dir * BestAlong;
+		SetActorLocation(HitAt);
+		UE_LOG(LogGOTADelivery, Log, TEXT("PROJECTILE %s intercepted by %s's perimeter after %.0f"), *Payload.Label.ToString(), *GetNameSafe(Best), Travelled + BestAlong);
+		Multicast_Impact(HitAt);
+		Expire(TEXT("intercepted"));
+		return;
 	}
 	if (Best)
 	{

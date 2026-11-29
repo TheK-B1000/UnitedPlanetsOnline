@@ -273,4 +273,49 @@ What run 3 shows:
 ### Checkpoint 2 pre-check: block and ability input
 
 - Ability keys (E/R/C/V and the D-pad) are bound in C++ (`UGOTAHeroAbilityComponent::TryBindLocalInput`); the Blueprint does not gate them. The server's `Busy` refusal means only "another ability is active", so blocking never refuses a cast today.
-- A cast sets the Blueprint's `Attacking` true and `CanMove` false until it finishes, and plays the cast clip on the visible body slot. Whether that drops a held block is measured by `Tools/Tests/probe_block_cast.txt` (one `StartBlock`, then a self-guard cast, sampling `IsBlocking` and the parry window) before the Perimeter is built.
+- A cast sets the Blueprint's `Attacking` true and `CanMove` false until it finishes, and plays the cast clip on the visible body slot (not the character mesh).
+- BP_Player's real block input, read from its graph with the editor-only, read-only `gota.Dev.DumpBlueprint` (2026-11-28):
+  - RMB **Pressed** (melee stance) calls `StartBlock` once; nothing repeats while it is held. The server multicasts `MC_StartBlock`: a `Do Once` gate, then `Montage_Shield_Block` on the character mesh (stopping all other montages). Its `Block` notify sets `BPC_DamageSystem.IsBlocking` (about 0.09 s); its `ParryWindow` notify state sets `IsWithinParryWindow` (0.091 to 0.371 s).
+  - The montage **completing** (1.38 s) calls `EndBlock`. **Holding RMB does not keep the guard: it expires on its timer** (the known limit in `GOTA_AI_DUEL_TEST_RESULTS.md`). The montage being **interrupted** also calls `EndBlock`, unless the guard is mid block-reaction.
+  - RMB **Released** calls `EndBlock`: `IsBlocking` false, `ResetBlock` (re-arms the `Do Once`), stop the montage, parry window false. A second press during a guard does nothing.
+- Measured: one `StartBlock` keeps `IsBlocking` for about 1.2 s and then it drops, with or without a cast in the middle (`probe_block_hold.txt` vs `probe_block_cast.txt`, Nyx Void Shield cast at 1.0 s). **A cast does not cancel the block.**
+- Consequences for the guard forms, with no change to block, parry or input timing:
+  - The server picks the defensive form when its own `IsBlocking || IsWithinParryWindow` is true at activation (the check `AGOTAPlayerCharacter` already uses). Otherwise the attack form. A guard that has expired under a still-held RMB is not a guard, so it gives the attack form.
+  - A defensive cast leaves the Blueprint's `Attacking`, `CanMove` and movement alone and plays nothing on the character mesh, because any montage there would interrupt the guard and end it.
+  - Note for test tooling only: `gota.Net.Hold block` re-presses `StartBlock` every 0.3 s, so it renews the guard after each expiry, which a player cannot do without releasing RMB. Tests that measure the guard's real length press once.
+
+### Checkpoint 1 correction: the orbit was never drawn (found and fixed in checkpoint 2)
+
+`UGOTAHeroBodyComponent::HideAttachedWeaponMeshes` hides every extra static or skeletal mesh on the pawn with `SetHiddenInGame` (meant for the shared prototype sword). It also hid the iron fragment orbit (`Hero Ayla: hid IronFragment0..5`), so in `2daf367` the orbit never rendered. Checkpoint 1's tests checked the rules and the replicated count, not drawability, so they passed. Fix: a hero's own presentation meshes carry the component tag `GOTAHeroVisual`, which the hide pass skips. `gota.Iron.Dump` now also logs `IRON DRAW` on every peer: pieces drawn, and pieces visible but hidden in game (`blocked`). Every Thousand Blades case asserts `blocked=0`.
+
+### Checkpoint 2: Thousand Blades (verified 2026-11-28)
+
+Code: `EGOTAAbilityKind::IronBlades`, guard-form fields on `FGOTAAbilityDef` (`FragmentCostMin`, `ProjectileSpeed/Radius`, `GuardCastTime/Cooldown/Duration/Radius/ShieldPerFragment`, `ProjectileFX`, `GuardFX`), the `Fragments` refusal (HUD "NOT ENOUGH IRON FRAGMENTS"), and the Perimeter on `UGOTAIronFragmentComponent` (replicated charges and radius, intercept, expiry, cleanup). Interception is one check in the existing server projectile sweep (`AGOTAProjectile::Tick`): a pawn with a ring is caught at the ring's radius, and a charge is spent instead of the hit. A perfect dodge is checked first and spends nothing. No new health, damage, status, projectile, dodge or cooldown system: the blades are `GOTAGAS::FireProjectile` deliveries, the protection is the existing `Shielded`, the cooldown is the slot's.
+
+Behaviour as built (provisional numbers from the proposal):
+
+| | Volley (not guarding) | Perimeter (guarding) |
+|---|---|---|
+| Form chosen by | the server's own `IsBlocking \|\| IsWithinParryWindow` at activation | same |
+| Cost | all fragments, at least 2; fewer: refused, nothing spent, no cooldown | same |
+| Effect | one blade per fragment, 0.08 s apart, 5 damage each, blockable, dodgeable, no stagger; target in a 40° cone within 12 m, exposed first; none: straight ahead | ring of 120 cm for 5 s, one intercept per fragment; `Shielded` 6 per fragment for 5 s |
+| Cast | 0.2 s, interruptible (fragments already spent, like momentum), recovery 0.3 s | 0.1 s, not interruptible, no recovery; leaves `Attacking`, `CanMove`, movement and the character mesh alone; no body animation |
+| Cooldown | 6 s | 10 s (same slot) |
+| Ends | — | spent, expired, defeat, round over; cleared with the fragments on reset |
+
+Temporary stand-ins: blades `P_Gideon_Primary_Projectile`, impacts `p_Countess_BladeSiphon_HitFX`, Perimeter cast `P_Countess_BladeSiphon_RingFX`, ring pieces the same engine cone as the orbit. Animation: Ayla's own `AS_Ayla_mage_soell_cast_4` for the Volley.
+
+Test-only additions (non-shipping): `gota.Iron.Barrage <count> [interval] [seconds]` (once a Perimeter is up, its nearest hostile fires real delivery projectiles; reactive so multiplayer does not depend on script clocks) and the editor-only, read-only `gota.Dev.DumpBlueprint <asset> <filters>`.
+
+Development runs before certification (not counted): Duel rules as designed first time; Horde, first try, the idle player died to the wave (the in-flight Volley was cancelled and fragments reset, correctly), so the script uses the usual setup `gota.Net.Sustain`; Story, first try, the guard did not rise because the player was not in melee stance, so the server correctly chose the Volley; the scripts now call `MeleeStance` first.
+
+Verification, editor, first pass, `--only AylaBlades,AylaBladesMP,AylaIron,AylaIronMP,Ayla,AylaDodgeMP,Delivery,Heroes,Defense,CombatVisAyla`: **34 passed**, 0 failed, 0 inconclusive, 0 deferred; GPU 0%, no waiting. Logs `Saved/AbilityRegression/blades_ed1`.
+
+- Duel rules: refusal at 1 fragment (nothing spent, cooldown 0.0); Volley of 4 hits for 20 (260 to 240); cooldown refusal keeps 3; an exposed target first (2 blades for 11.5, +15%); out of the cone, straight ahead, both blades end at max range; Perimeter cast inside the parry window, with block and parry state on the same timeline as without a cast (`blk=1 parryWin=1`, then `blk=1 parryWin=0`, montage ends on its timer); 3 projectiles intercepted at the ring, the 4th absorbed by the shield (10 of 18); an unspent ring expires after 5 s; defeat clears ring and fragments.
+- Horde: Volley at the nearest enemy (a blade also hit an enemy in its path); guarded Perimeter intercepts an enemy's projectiles; expires with 2 unused.
+- Story: Volley, then a guarded Perimeter that expires unspent.
+- Another hero: no Thousand Blades, no iron.
+- Multiplayer: the host's Volley at the remote Ayla; the remote's Volley through its own input (target none: the remote was not facing the host, which the test does not control); the remote's guarded Perimeter chosen by the server from its guard (6 charges), 3 intercepts, 3 expire. Her client logs 6, 5, 4, 3 charges and draws a 3-piece ring; the host draws the remote's ring (observer) the same.
+- Regressions: Ayla, AylaDodgeMP, AylaIron, AylaIronMP, CombatVisAyla, Defense, Heroes, Delivery (projectile, zone, reset, caster death, multiplayer) all pass.
+
+Not yet verified: packaged builds (checkpoint 6), and the Perimeter against a boss's projectile (MoltenBoulder) and under network latency.

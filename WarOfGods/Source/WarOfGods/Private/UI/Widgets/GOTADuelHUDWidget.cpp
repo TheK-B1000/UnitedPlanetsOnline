@@ -328,6 +328,7 @@ void UGOTADuelHUDWidget::RefreshAbilityBar()
 		case EGOTAAbilityDenied::NoLineOfSight: Msg = NSLOCTEXT("GOTA", "AbDenyLOS", "NO LINE OF SIGHT"); break;
 		case EGOTAAbilityDenied::NoSafeDestination: Msg = NSLOCTEXT("GOTA", "AbDenyDest", "NO SAFE DESTINATION"); break;
 		case EGOTAAbilityDenied::Busy: Msg = NSLOCTEXT("GOTA", "AbDenyBusy", "BUSY"); break;
+		case EGOTAAbilityDenied::Fragments: Msg = NSLOCTEXT("GOTA", "AbDenyIron", "NOT ENOUGH IRON FRAGMENTS"); break;
 		default: break;
 		}
 		if (!Msg.IsEmpty())

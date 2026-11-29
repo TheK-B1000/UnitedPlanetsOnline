@@ -1,0 +1,23 @@
+# Ayla Checkpoint 3.2 (2026-11-28): Thousand Blades in Story, through the local input path: a Volley, then a guarded
+# Perimeter that expires unspent.
+r.MotionBlurQuality 0
+wait 15
+gota.Iron.Regen off
+gota.Iron.Set 3
+wait 0.3
+gota.Iron.Dump
+gota.Net.Ability 0
+wait 1.5
+gota.Iron.Dump
+wait 5
+gota.Iron.Set 2
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.2
+gota.Net.Ability 0
+wait 1
+gota.Iron.Dump
+wait 5
+gota.Iron.Dump
+quit

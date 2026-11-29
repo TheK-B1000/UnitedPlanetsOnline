@@ -25,7 +25,9 @@ enum class EGOTAAbilityDenied : uint8
 	NoSafeDestination,
 	Invalid,
 	/** Stunned or Frozen. */
-	Incapacitated
+	Incapacitated,
+	/** Ayla: fewer iron fragments than the ability needs. */
+	Fragments
 };
 
 /**
@@ -129,8 +131,9 @@ protected:
 	UFUNCTION(Client, Reliable)
 	void Client_Denied(uint8 Slot, EGOTAAbilityDenied Reason);
 
+	/** bGuardForm: the defense form of an ability with two forms (Thousand Blades' Perimeter). */
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_BeginCast(uint8 Slot);
+	void Multicast_BeginCast(uint8 Slot, bool bGuardForm);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_Impact(uint8 Slot, FVector_NetQuantize Location, AActor* Target, uint8 HitIndex);
@@ -157,7 +160,13 @@ protected:
 	void LoadAbilitySet();
 	void TryBindLocalInput();
 	void ApplyMovementStatusLocally();
-	void PlayCastPresentation(int32 Slot);
+	void PlayCastPresentation(int32 Slot, bool bGuardForm = false);
+	/** Server: the caster's guard is up right now (the Blueprint's own block state; nothing is sent by the client). */
+	bool IsGuarding() const;
+	/** Server: Thousand Blades' attack target: in the cone and range, in sight, an exposed (Vulnerable) one first. */
+	APawn* PickIronBladesTarget(const FGOTAAbilityDef& Def) const;
+	/** Server: one Thousand Blades projectile (HitIndex of CastFragments). */
+	void FireIronBlade(const FGOTAAbilityDef& Def, int32 HitIndex);
 	void PlayImpactPresentation(int32 Slot, const FVector& Location, AActor* Target);
 
 	// Effect helpers (server)
@@ -210,6 +219,12 @@ protected:
 	double NextHitTime = -1.0;
 	float HealthAtCastStart = -1.f;
 	TWeakObjectPtr<APawn> CastTarget;
+	/** This cast is a defense form: not interruptible, and the Blueprint's guard, movement and flags are left alone. */
+	bool bGuardCast = false;
+	/** Iron fragments this cast spent (Thousand Blades: projectiles to fire, or perimeter charges). */
+	int32 CastFragments = 0;
+	/** Thousand Blades: the last aim, kept if the target is lost mid-volley. */
+	FVector BladeAim = FVector::ForwardVector;
 	FVector ChargeStart = FVector::ZeroVector;
 	FVector ChargeDir = FVector::ForwardVector;
 	bool bCharging = false;

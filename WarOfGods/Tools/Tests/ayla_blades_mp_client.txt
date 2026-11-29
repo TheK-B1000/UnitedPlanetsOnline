@@ -1,0 +1,17 @@
+# Remote side of ayla_blades_mp_host: a Volley through its own input path, then one block press and a Perimeter.
+wait 18
+gota.Test.Body
+wait 8
+gota.Net.Ability 0
+wait 2
+gota.Iron.Dump
+wait 8
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.2
+gota.Net.Ability 0
+wait 2.5
+gota.Iron.Dump
+wait 30
+quit

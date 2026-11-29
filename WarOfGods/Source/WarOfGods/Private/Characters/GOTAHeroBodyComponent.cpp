@@ -245,7 +245,9 @@ void UGOTAHeroBodyComponent::HideAttachedWeaponMeshes()
 	Owner->GetComponents<UMeshComponent>(Meshes);
 	for (UMeshComponent* Mesh : Meshes)
 	{
+		// GOTAHeroVisual: a hero's own presentation on the pawn (Ayla's iron fragments), never a weapon to hide.
 		if (Mesh && Mesh != Body && Mesh != SourceMesh.Get() && Mesh->GetAttachParent() != Body && !BodyExtras.Contains(Mesh)
+			&& !Mesh->ComponentHasTag(TEXT("GOTAHeroVisual"))
 			&& (Mesh->IsA<UStaticMeshComponent>() || Mesh->IsA<USkeletalMeshComponent>()) && !Mesh->bHiddenInGame)
 		{
 			Mesh->SetHiddenInGame(true, false);

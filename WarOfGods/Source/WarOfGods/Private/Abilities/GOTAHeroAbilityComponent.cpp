@@ -162,6 +162,8 @@ void UGOTAHeroAbilityComponent::LoadAbilitySet()
 		PreloadedAssets.Add(Def.ImpactFX.LoadSynchronous());
 		PreloadedAssets.Add(Def.CastSound.LoadSynchronous());
 		PreloadedAssets.Add(Def.ImpactSound.LoadSynchronous());
+		PreloadedAssets.Add(Def.ProjectileFX.LoadSynchronous());
+		PreloadedAssets.Add(Def.GuardFX.LoadSynchronous());
 	}
 }
 
@@ -226,7 +228,24 @@ bool UGOTAHeroAbilityComponent::IsSlotReady(int32 Slot) const
 			return false;
 		}
 	}
+	if (Def->FragmentCostMin > 0)
+	{
+		// Replicated count: the same number the server checks.
+		const UGOTAIronFragmentComponent* Iron = GetOwner()->FindComponentByClass<UGOTAIronFragmentComponent>();
+		if (!Iron || Iron->GetFragments() < Def->FragmentCostMin)
+		{
+			return false;
+		}
+	}
 	return true;
+}
+
+bool UGOTAHeroAbilityComponent::IsGuarding() const
+{
+	// The Blueprint's block state on this machine (authoritative on the server): IsBlocking from the guard's Block notify,
+	// or the parry window, which opens with it. Same check as AGOTAPlayerCharacter; block input and timing are untouched.
+	const UActorComponent* DS = UGOTACombatantObserver::FindDamageSystem(GetOwner());
+	return (DS && FGOTABlueprintCombat::GetBool(DS, TEXT("IsBlocking"))) || FGOTABlueprintCombat::GetBool(GetOwner(), TEXT("IsWithinParryWindow"));
 }
 
 bool UGOTAHeroAbilityComponent::IsRoundLive() const
@@ -393,6 +412,14 @@ EGOTAAbilityDenied UGOTAHeroAbilityComponent::ValidateServer(int32 Slot, APawn*&
 	{
 		return EGOTAAbilityDenied::Momentum;
 	}
+	if (Def->FragmentCostMin > 0)
+	{
+		const UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
+		if (!Iron || Iron->GetFragments() < Def->FragmentCostMin)
+		{
+			return EGOTAAbilityDenied::Fragments; // nothing spent, no cooldown
+		}
+	}
 	APawn* Opp = GetOpponentPawn();
 	const UGOTAHeroAbilityComponent* OppAbilities = Opp ? Opp->FindComponentByClass<UGOTAHeroAbilityComponent>() : nullptr;
 	const bool bOppTargetable = Opp && !(OppAbilities && OppAbilities->IsUntargetable());
@@ -463,18 +490,55 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 			return;
 		}
 	}
+	// Thousand Blades: the form is the server's own guard state at activation; all fragments are spent (validated above).
+	const bool bIron = Def->Kind == EGOTAAbilityKind::IronBlades;
+	bGuardCast = bIron && IsGuarding();
+	CastFragments = 0;
+	if (Def->FragmentCostMin > 0)
+	{
+		UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
+		CastFragments = Iron ? Iron->GetFragments() : 0;
+		if (!Iron || CastFragments < Def->FragmentCostMin || !Iron->Spend(CastFragments, bGuardCast ? TEXT("Perimeter") : TEXT("Volley")))
+		{
+			Client_Denied(static_cast<uint8>(Slot), EGOTAAbilityDenied::Fragments);
+			bGuardCast = false;
+			CastFragments = 0;
+			return;
+		}
+	}
+	if (bIron && !bGuardCast)
+	{
+		Target = PickIronBladesTarget(*Def); // may be none: the volley flies straight ahead
+	}
+	else if (bIron)
+	{
+		Target = nullptr; // the perimeter is on herself
+	}
+
 	const double Now = ServerNow();
-	CooldownEnd[Slot] = static_cast<float>(Now + Def->Cooldown);
+	const float Cooldown = (bGuardCast && Def->GuardCooldown > 0.f) ? Def->GuardCooldown : Def->Cooldown;
+	CooldownEnd[Slot] = static_cast<float>(Now + Cooldown);
 	ActiveSlot = Slot;
 	CastTarget = Target;
-	CastResolveTime = Now + Def->CastTime;
+	CastResolveTime = Now + (bGuardCast ? Def->GuardCastTime : Def->CastTime);
 	CastFinishTime = -1.0;
-	PendingHits = FMath::Max(1, Def->Kind == EGOTAAbilityKind::MultiHit ? Def->HitCount : 1);
+	PendingHits = FMath::Max(1, Def->Kind == EGOTAAbilityKind::MultiHit ? Def->HitCount : (bIron && !bGuardCast) ? CastFragments : 1);
 	NextHitIndex = 0;
 	NextHitTime = CastResolveTime;
 	HealthAtCastStart = UGOTACombatantObserver::ReadVitals(Owner).Health;
 	bCharging = false;
 	ChargeHit.Reset();
+	BladeAim = Owner->GetActorForwardVector();
+
+	if (bGuardCast)
+	{
+		// A guard form keeps the Blueprint's guard exactly as it is: no facing, no movement stop, no Attacking/CanMove,
+		// and nothing played on the character mesh (any montage there would interrupt Montage_Shield_Block and end it).
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s (%s, guard form) cast %.2fs fragments=%d cooldown %.1fs"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
+			*StaticEnum<EGOTAAbilityKind>()->GetNameStringByValue(static_cast<int64>(Def->Kind)), Def->GuardCastTime, CastFragments, Cooldown);
+		Multicast_BeginCast(static_cast<uint8>(Slot), true);
+		return;
+	}
 
 	// Face the target; root the caster for the wind-up (the readable tell).
 	if (Target)
@@ -501,9 +565,10 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 	{
 		Char->GetCharacterMovement()->StopMovementImmediately();
 	}
-	UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s (%s) cast %.2fs target=%s momentum-%.0f"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
-		*StaticEnum<EGOTAAbilityKind>()->GetNameStringByValue(static_cast<int64>(Def->Kind)), Def->CastTime, *GetNameSafe(Target), Def->MomentumCost);
-	Multicast_BeginCast(static_cast<uint8>(Slot));
+	UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s (%s) cast %.2fs target=%s momentum-%.0f%s"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
+		*StaticEnum<EGOTAAbilityKind>()->GetNameStringByValue(static_cast<int64>(Def->Kind)), Def->CastTime, *GetNameSafe(Target), Def->MomentumCost,
+		bIron ? *FString::Printf(TEXT(" fragments=%d cooldown %.1fs"), CastFragments, Cooldown) : TEXT(""));
+	Multicast_BeginCast(static_cast<uint8>(Slot), false);
 }
 
 // ============================================================================ server: timeline
@@ -592,7 +657,7 @@ void UGOTAHeroAbilityComponent::TickServer(float DeltaTime)
 	}
 
 	// Interrupt: hit during the wind-up (before the first resolve).
-	if (Def->bInterruptible && NextHitIndex == 0 && Now < CastResolveTime && !bUnbreakable && !GOTAGAS::HasTag(Owner, GOTATags::Immunity_Interrupt)
+	if (Def->bInterruptible && !bGuardCast && NextHitIndex == 0 && Now < CastResolveTime && !bUnbreakable && !GOTAGAS::HasTag(Owner, GOTATags::Immunity_Interrupt)
 		&& Health < HealthAtCastStart - 0.5f)
 	{
 		CancelCastServer(TEXT("interrupted"));
@@ -646,7 +711,7 @@ void UGOTAHeroAbilityComponent::TickServer(float DeltaTime)
 		NextHitTime = Now + Def->HitInterval;
 		if (PendingHits == 0 && !bCharging)
 		{
-			CastFinishTime = Now + Def->RecoveryTime;
+			CastFinishTime = Now + (bGuardCast ? 0.0 : Def->RecoveryTime); // a guard form has no recovery
 		}
 	}
 
@@ -939,6 +1004,24 @@ void UGOTAHeroAbilityComponent::ResolveServer(int32 Slot, int32 HitIndex)
 		}
 		break;
 	}
+	case EGOTAAbilityKind::IronBlades:
+	{
+		if (!bGuardCast)
+		{
+			FireIronBlade(*Def, HitIndex); // each blade is a delivery projectile: its own hit, block, dodge and impact
+			return;
+		}
+		// Perimeter: one charge per spent fragment for GuardDuration, and Shielded against melee for the same time.
+		if (UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>())
+		{
+			Iron->StartPerimeter(CastFragments, Def->GuardDuration, Def->GuardRadius);
+		}
+		if (Def->GuardShieldPerFragment > 0.f)
+		{
+			ApplyStatusTo(Owner, EGOTAStatus::Shielded, Def->GuardDuration, Def->GuardShieldPerFragment * CastFragments, Owner);
+		}
+		return;
+	}
 	case EGOTAAbilityKind::Charge:
 	{
 		FVector Dir = Owner->GetActorForwardVector();
@@ -971,9 +1054,89 @@ void UGOTAHeroAbilityComponent::ResolveServer(int32 Slot, int32 HitIndex)
 	Multicast_Impact(static_cast<uint8>(Slot), FxLoc, Hit.Num() > 0 ? Hit[0] : nullptr, static_cast<uint8>(HitIndex));
 }
 
+APawn* UGOTAHeroAbilityComponent::PickIronBladesTarget(const FGOTAAbilityDef& Def) const
+{
+	APawn* Owner = Cast<APawn>(GetOwner());
+	if (!Owner)
+	{
+		return nullptr;
+	}
+	const FVector Origin = Owner->GetActorLocation();
+	const FVector Fwd = Owner->GetActorForwardVector().GetSafeNormal2D();
+	const float CosHalf = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(Def.ArcDegrees, 1.f, 360.f) * 0.5f));
+	APawn* Best = nullptr;
+	bool bBestExposed = false;
+	float BestDist = TNumericLimits<float>::Max();
+	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
+	{
+		APawn* P = *It;
+		if (!GOTAGAS::CanAffect(Owner, P)) // hostile, living, not an ally, not Veiled
+		{
+			continue;
+		}
+		FVector To = P->GetActorLocation() - Origin;
+		To.Z = 0.f;
+		const float Dist = To.Size();
+		if (Dist > Def.Range || (Dist > 1.f && FVector::DotProduct(To / Dist, Fwd) < CosHalf) || !HasLineOfSight(Owner, P))
+		{
+			continue;
+		}
+		const bool bExposed = GOTAGAS::HasStatus(P, EGOTAStatus::Vulnerable); // Iron Sense: an exposed target first
+		if ((bExposed && !bBestExposed) || (bExposed == bBestExposed && Dist < BestDist))
+		{
+			Best = P;
+			bBestExposed = bExposed;
+			BestDist = Dist;
+		}
+	}
+	UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s volley target %s%s"), *GetNameSafe(Owner), *Def.AbilityId.ToString(), *GetNameSafe(Best),
+		Best ? (bBestExposed ? TEXT(" (exposed)") : TEXT("")) : TEXT(" (none: straight ahead)"));
+	return Best;
+}
+
+void UGOTAHeroAbilityComponent::FireIronBlade(const FGOTAAbilityDef& Def, int32 HitIndex)
+{
+	APawn* Owner = Cast<APawn>(GetOwner());
+	if (!Owner)
+	{
+		return;
+	}
+	// Alternate the launch point left and right of her, a little ahead and at chest height.
+	const FVector Side = Owner->GetActorRightVector() * ((HitIndex % 2 == 0) ? 35.f : -35.f);
+	const FVector From = Owner->GetActorLocation() + Owner->GetActorForwardVector() * 50.f + Side + FVector(0.f, 0.f, 30.f);
+	APawn* Target = CastTarget.Get();
+	if (Target && GOTAGAS::CanAffect(Owner, Target))
+	{
+		BladeAim = (Target->GetActorLocation() - From).GetSafeNormal(); // each blade aims where the target is now
+	}
+	FGOTAEffectPayload Payload;
+	Payload.Label = Def.AbilityId;
+	Payload.Damage = Def.Damage;
+	Payload.Element = Def.Element;
+	Payload.bCanBeBlocked = Def.bCanBeBlocked;
+	Payload.HitResponse = Def.HitResponse;
+	Payload.bInterrupts = false; // no stagger: a stream of small blades must not stun-lock
+	GOTAGAS::FireProjectile(Owner, From, BladeAim, Payload, Def.ProjectileSpeed, Def.ProjectileRadius, Def.Range,
+		Def.ProjectileFX.LoadSynchronous(), Def.ImpactFX.LoadSynchronous(), Def.FXScale);
+	UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s blade %d/%d at %s"), *GetNameSafe(Owner), *Def.AbilityId.ToString(), HitIndex + 1, CastFragments, *GetNameSafe(Target));
+}
+
 void UGOTAHeroAbilityComponent::FinishCastServer(int32 Slot)
 {
 	APawn* Owner = Cast<APawn>(GetOwner());
+	const bool bWasGuard = bGuardCast;
+	bGuardCast = false;
+	CastFragments = 0;
+	if (Owner && bWasGuard)
+	{
+		// The guard form never touched the Blueprint's flags or movement and played nothing on the body slot (her guard
+		// pose may be playing there), so there is nothing to blend out: leave everything exactly as the guard has it.
+		ActiveSlot = INDEX_NONE;
+		CastResolveTime = CastFinishTime = -1.0;
+		PendingHits = 0;
+		CastTarget.Reset();
+		return;
+	}
 	if (Owner)
 	{
 		FGOTABlueprintCombat::SetBool(Owner, TEXT("CanMove"), true);
@@ -1583,14 +1746,14 @@ void UGOTAHeroAbilityComponent::DebugAIUse(int32 Slot)
 
 // ============================================================================ presentation (all peers)
 
-void UGOTAHeroAbilityComponent::Multicast_BeginCast_Implementation(uint8 Slot)
+void UGOTAHeroAbilityComponent::Multicast_BeginCast_Implementation(uint8 Slot, bool bGuardForm)
 {
 	LastCastSlot = Slot;
 	if (ADuelGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADuelGameState>() : nullptr)
 	{
 		GS->OnDuelCombatCue.Broadcast(EGOTADuelCue::AbilityUsed, GetOwner(), nullptr);
 	}
-	PlayCastPresentation(Slot);
+	PlayCastPresentation(Slot, bGuardForm);
 }
 
 bool UGOTAHeroAbilityComponent::PlayPresentation(int32 Slot, AActor* Target, float ImpactDelay)
@@ -1660,12 +1823,21 @@ static void SpawnTimedFX(UWorld* World, UParticleSystem* PS, const FVector& Loc,
 	}
 }
 
-void UGOTAHeroAbilityComponent::PlayCastPresentation(int32 Slot)
+void UGOTAHeroAbilityComponent::PlayCastPresentation(int32 Slot, bool bGuardForm)
 {
 	const FGOTAAbilityDef* Def = GetAbility(Slot);
 	ACharacter* Char = Cast<ACharacter>(GetOwner());
 	if (!Def || !Char || GetNetMode() == NM_DedicatedServer)
 	{
+		return;
+	}
+	if (bGuardForm)
+	{
+		// A guard form keeps her guard pose: no body animation, only its own effect and the cast sound.
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s guard form shown (%s)"), *GetNameSafe(Char), *Def->AbilityId.ToString(),
+			GetOwner()->HasAuthority() ? TEXT("server") : TEXT("remote"));
+		SpawnTimedFX(GetWorld(), Def->GuardFX.LoadSynchronous(), Char->GetActorLocation(), Char->GetActorRotation(), Def->FXScale, Def->FXLifetime, Char->GetRootComponent());
+		GOTAGAS::PlayWorldSound(this, Def->CastSound.Get(), Char->GetActorLocation());
 		return;
 	}
 	// Hero-specific animation on the visible body (montage slot on top of the retargeted pose).

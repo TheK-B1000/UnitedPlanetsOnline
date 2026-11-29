@@ -70,6 +70,63 @@ void UGOTAIronFragmentComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProp
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(UGOTAIronFragmentComponent, Fragments);
 	DOREPLIFETIME(UGOTAIronFragmentComponent, MaxFragments);
+	DOREPLIFETIME(UGOTAIronFragmentComponent, PerimeterCharges);
+	DOREPLIFETIME(UGOTAIronFragmentComponent, PerimeterRadius);
+}
+
+void UGOTAIronFragmentComponent::StartPerimeter(int32 Charges, float Duration, float Radius)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Charges <= 0)
+	{
+		return;
+	}
+	PerimeterCharges = Charges;
+	PerimeterRadius = Radius;
+	PerimeterEndsAt = GetWorld()->GetTimeSeconds() + Duration;
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON PERIMETER %s up: %d charge(s), %.0f cm, %.1fs"), *GetNameSafe(GetOwner()), Charges, Radius, Duration);
+}
+
+void UGOTAIronFragmentComponent::EndPerimeter(const TCHAR* Why)
+{
+	if (PerimeterCharges <= 0 && PerimeterEndsAt <= 0.0)
+	{
+		return;
+	}
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON PERIMETER %s down (%s, %d charge(s) unused)"), *GetNameSafe(GetOwner()), Why, PerimeterCharges);
+	PerimeterCharges = 0;
+	PerimeterRadius = 0.f;
+	PerimeterEndsAt = 0.0;
+}
+
+float UGOTAIronFragmentComponent::PerimeterRadiusFor(const APawn* Pawn)
+{
+	const UGOTAIronFragmentComponent* C = Pawn ? Pawn->FindComponentByClass<UGOTAIronFragmentComponent>() : nullptr;
+	return (C && C->PerimeterCharges > 0) ? C->PerimeterRadius : 0.f;
+}
+
+bool UGOTAIronFragmentComponent::TryIntercept(APawn* Victim, FName Label)
+{
+	UGOTAIronFragmentComponent* C = Victim ? Victim->FindComponentByClass<UGOTAIronFragmentComponent>() : nullptr;
+	if (!C || !Victim->HasAuthority() || C->PerimeterCharges <= 0 || UGOTACombatantObserver::IsCombatantDefeated(Victim))
+	{
+		return false;
+	}
+	--C->PerimeterCharges;
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON PERIMETER %s intercepts %s (%d left)"), *GetNameSafe(Victim), *Label.ToString(), C->PerimeterCharges);
+	if (C->PerimeterCharges <= 0)
+	{
+		C->EndPerimeter(TEXT("spent"));
+	}
+	return true;
+}
+
+void UGOTAIronFragmentComponent::OnRep_Perimeter()
+{
+	if (PerimeterCharges != LastLoggedPerimeter)
+	{
+		UE_LOG(LogGOTAIron, Log, TEXT("IRON PERIMETER %s [client%s] %d charge(s)"), *GetNameSafe(GetOwner()), IsLocalOwner() ? TEXT(", owner") : TEXT(", observer"), PerimeterCharges);
+		LastLoggedPerimeter = PerimeterCharges;
+	}
 }
 
 void UGOTAIronFragmentComponent::BeginPlay()
@@ -96,6 +153,14 @@ void UGOTAIronFragmentComponent::EndPlay(const EEndPlayReason::Type Reason)
 		}
 	}
 	Orbit.Reset();
+	for (UStaticMeshComponent* R : Ring)
+	{
+		if (R)
+		{
+			R->DestroyComponent();
+		}
+	}
+	Ring.Reset();
 	Super::EndPlay(Reason);
 }
 
@@ -246,6 +311,7 @@ void UGOTAIronFragmentComponent::ResetFragments(const TCHAR* Why)
 	LastRewardFrom.Reset();
 	LastExposed.Reset();
 	BlockGains.Reset();
+	EndPerimeter(Why);
 	UE_LOG(LogGOTAIron, Log, TEXT("IRON %s reset (%s) -> 0/%d"), *GetNameSafe(GetOwner()), Why, MaxFragments);
 }
 
@@ -263,6 +329,10 @@ void UGOTAIronFragmentComponent::TickServer(double Now)
 	}
 	bWasLive = bLive;
 	bWasDefeated = bDefeated;
+	if (PerimeterCharges > 0 && (Now >= PerimeterEndsAt || !bLive || bDefeated))
+	{
+		EndPerimeter(!bLive ? TEXT("round over") : bDefeated ? TEXT("defeated") : TEXT("expired"));
+	}
 	if (!bLive || bDefeated || Fragments >= MaxFragments)
 	{
 		NextRegenAt = FMath::Max(NextRegenAt, Now + (Fragments >= MaxFragments ? RegenInterval : 0.0));
@@ -281,6 +351,30 @@ FString UGOTAIronFragmentComponent::DescribeState() const
 }
 
 // ============================================================================ presentation
+
+FString UGOTAIronFragmentComponent::DescribePresentation() const
+{
+	auto Count = [](const TArray<TObjectPtr<UStaticMeshComponent>>& Pieces, int32& OutHidden)
+	{
+		int32 Shown = 0;
+		OutHidden = 0;
+		for (const UStaticMeshComponent* M : Pieces)
+		{
+			if (M && M->IsVisible())
+			{
+				M->bHiddenInGame ? ++OutHidden : ++Shown;
+			}
+		}
+		return Shown;
+	};
+	int32 OrbitHidden = 0, RingHidden = 0;
+	const int32 OrbitShown = Count(Orbit, OrbitHidden);
+	const int32 RingShown = Count(Ring, RingHidden);
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	return FString::Printf(TEXT("%s [%s, %s] orbit drawn=%d blocked=%d ring drawn=%d blocked=%d (fragments %d, perimeter %d)"), *GetNameSafe(GetOwner()),
+		GetOwner() && GetOwner()->HasAuthority() ? TEXT("server") : TEXT("client"), Pawn && Pawn->IsLocallyControlled() ? TEXT("owner") : TEXT("observer"),
+		OrbitShown, OrbitHidden, RingShown, RingHidden, Fragments, PerimeterCharges);
+}
 
 void UGOTAIronFragmentComponent::OnRep_Fragments()
 {
@@ -332,6 +426,7 @@ void UGOTAIronFragmentComponent::TickPresentation(float DeltaTime)
 			{
 				M->SetMaterial(0, Mat);
 			}
+			M->ComponentTags.Add(TEXT("GOTAHeroVisual")); // not a weapon: the hero body must not hide it
 			M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			M->SetCastShadow(false);
 			M->SetGenerateOverlapEvents(false);
@@ -340,6 +435,22 @@ void UGOTAIronFragmentComponent::TickPresentation(float DeltaTime)
 			M->SetVisibility(false);
 			M->RegisterComponent();
 			Orbit.Add(M);
+			// The perimeter's ring piece for the same fragment: upright, larger, locked at the ring radius.
+			UStaticMeshComponent* R = NewObject<UStaticMeshComponent>(Owner, *FString::Printf(TEXT("IronPerimeter%d"), i));
+			R->SetStaticMesh(Mesh);
+			if (Mat)
+			{
+				R->SetMaterial(0, Mat);
+			}
+			R->ComponentTags.Add(TEXT("GOTAHeroVisual")); // not a weapon: the hero body must not hide it
+			R->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			R->SetCastShadow(false);
+			R->SetGenerateOverlapEvents(false);
+			R->SetupAttachment(Root);
+			R->SetRelativeScale3D(FVector(0.08f, 0.08f, 0.3f));
+			R->SetVisibility(false);
+			R->RegisterComponent();
+			Ring.Add(R);
 		}
 		UE_LOG(LogGOTAIron, Log, TEXT("IRON %s: orbit %d (%s)"), *GetNameSafe(Owner), Orbit.Num(), Mesh ? *Mesh->GetName() : TEXT("no mesh"));
 	}
@@ -359,6 +470,23 @@ void UGOTAIronFragmentComponent::TickPresentation(float DeltaTime)
 			const float A = FMath::DegreesToRadians(OrbitAngle + 360.f * i / FMath::Max(MaxFragments, 1));
 			M->SetRelativeLocation(FVector(FMath::Cos(A) * 75.f, FMath::Sin(A) * 75.f, 25.f + 8.f * FMath::Sin(A * 2.f)));
 			M->SetRelativeRotation(FRotator(30.f, FMath::RadiansToDegrees(A), 0.f));
+		}
+	}
+	// Perimeter: the spent fragments, locked in a ring around her, turning fast; one disappears per interception.
+	for (int32 i = 0; i < Ring.Num(); ++i)
+	{
+		UStaticMeshComponent* R = Ring[i];
+		if (!R)
+		{
+			continue;
+		}
+		const bool bVisible = bShow && i < PerimeterCharges && PerimeterRadius > 0.f;
+		R->SetVisibility(bVisible);
+		if (bVisible)
+		{
+			const float A = FMath::DegreesToRadians(-2.5f * OrbitAngle + 360.f * i / FMath::Max(PerimeterCharges, 1));
+			R->SetRelativeLocation(FVector(FMath::Cos(A) * PerimeterRadius, FMath::Sin(A) * PerimeterRadius, 0.f));
+			R->SetRelativeRotation(FRotator(0.f, FMath::RadiansToDegrees(A), 0.f));
 		}
 	}
 }
@@ -426,6 +554,7 @@ void UGOTAIronFragmentComponent::DrawHUD(AHUD* HUD, UCanvas* Canvas)
 // ============================================================================ test commands
 
 #if !UE_BUILD_SHIPPING
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 
 namespace GOTAIronCommands
@@ -451,6 +580,7 @@ namespace GOTAIronCommands
 			if (const UGOTAIronFragmentComponent* C = It->FindComponentByClass<UGOTAIronFragmentComponent>())
 			{
 				UE_LOG(LogGOTAIron, Log, TEXT("IRON DUMP %s"), *C->DescribeState());
+				UE_LOG(LogGOTAIron, Log, TEXT("IRON DRAW %s"), *C->DescribePresentation());
 				++N;
 			}
 		}
@@ -551,6 +681,60 @@ namespace GOTAIronCommands
 			}
 		}
 	}
+
+	/**
+	 * gota.Iron.Barrage <count> [interval=0.5] [seconds=12]: server. Once any fighter's Perimeter is up, its nearest hostile
+	 * fires <count> real delivery projectiles (10 damage, 1500 cm/s) at it, <interval> apart. Reactive, so a multiplayer
+	 * test does not depend on the two scripts' clocks.
+	 */
+	static FTSTicker::FDelegateHandle BarrageHandle;
+	static void Barrage(const TArray<FString>& Args)
+	{
+		int32 Left = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 3;
+		const float Interval = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.5f;
+		const double Until = FPlatformTime::Seconds() + (Args.Num() > 2 ? FCString::Atof(*Args[2]) : 12.f);
+		if (BarrageHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(BarrageHandle);
+		}
+		UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST barrage armed: %d projectile(s)"), Left);
+		double Next = 0.0;
+		BarrageHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Left, Interval, Until, Next](float) mutable
+		{
+			UWorld* W = GameWorld();
+			if (!W || Left <= 0 || FPlatformTime::Seconds() > Until)
+			{
+				UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST barrage finished (%d not fired)"), Left);
+				BarrageHandle.Reset();
+				return false;
+			}
+			if (FPlatformTime::Seconds() < Next)
+			{
+				return true;
+			}
+			for (TActorIterator<APawn> It(W); It; ++It)
+			{
+				const UGOTAIronFragmentComponent* C = It->FindComponentByClass<UGOTAIronFragmentComponent>();
+				APawn* From = (C && It->HasAuthority() && C->GetPerimeterCharges() > 0) ? NearestHostile(*It) : nullptr;
+				if (!From)
+				{
+					continue;
+				}
+				const FVector Dir = (It->GetActorLocation() - From->GetActorLocation()).GetSafeNormal2D();
+				FGOTAEffectPayload Payload;
+				Payload.Label = TEXT("TestBarrage");
+				Payload.Damage = 10.f;
+				GOTAGAS::FireProjectile(From, From->GetActorLocation() + Dir * 80.f, Dir, Payload, 1500.f, 30.f, 2500.f);
+				--Left;
+				Next = FPlatformTime::Seconds() + Interval;
+				UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST barrage: %s fires at %s (%d left)"), *GetNameSafe(From), *GetNameSafe(*It), Left);
+				break;
+			}
+			return true;
+		}));
+	}
+	static FAutoConsoleCommand CmdBarrage(TEXT("gota.Iron.Barrage"), TEXT("Server: once a Perimeter is up, its nearest hostile fires <count> projectiles [interval] [seconds]."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&Barrage));
 
 	static FAutoConsoleCommand CmdNote(TEXT("gota.Iron.Note"), TEXT("Server: report a defensive success: <block|parry|dodge> [self]."), FConsoleCommandWithArgsDelegate::CreateStatic(&Note));
 	static FAutoConsoleCommand CmdHit(TEXT("gota.Iron.Hit"), TEXT("Server: a blockable C++ hit of <amount> from the nearest hostile."), FConsoleCommandWithArgsDelegate::CreateStatic(&Hit));

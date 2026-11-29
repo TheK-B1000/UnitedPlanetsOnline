@@ -46,7 +46,8 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
              "BossColdMP": ("Drakon", "boss_cold_mp_client.txt"), "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_client.txt"),
              "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
-             "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt")}
+             "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt"),
+             "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -363,6 +364,49 @@ CASES = {
          "ayla_iron_story.txt",
          [(r"IRON BP_Player\S+: fragments enabled, cap 6", True), (r"IRON DUMP BP_Player\S+ fragments=\d/6 sense=1", True)]),
     ],
+    # Ayla Checkpoint 3.2 (2026-11-28): Thousand Blades. Volley (not guarding) and Perimeter (the server's own guard state).
+    "AylaBlades": [
+        ("Duel rules: refusal, volley, cooldown, exposed first, no target, perimeter keeps block and parry, intercepts, expiry, defeat",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_blades_rules.txt",
+         [(r"ThousandBlades denied \(Fragments\)", 1),
+          (r"(?s)denied \(Fragments\).*?IRON DUMP BP_Player\S+ fragments=1/6.*?orbit drawn=1 blocked=0 ring drawn=0.*?cd=\[ThousandBlades:0\.0\]", True),
+          (r"spent 4 \(Volley\) -> 0/6", 1),
+          (r"ThousandBlades \(IronBlades\) cast 0\.20s target=BP_Enemy\S+ momentum-0 fragments=4 cooldown 6\.0s", 1),
+          (r"PROJECTILE ThousandBlades hit BP_Enemy\S+ after \d+ \(landed=1\)", 6),
+          (r"ThousandBlades denied \(Cooldown\)", 1), (r"(?s)denied \(Cooldown\).*?fragments=3/6", True),
+          (r"volley target BP_Enemy\S+ \(exposed\)", 1), (r"volley target None \(none: straight ahead\)", 1),
+          (r"PROJECTILE ThousandBlades ended \(max range\)", 2),
+          (r"ThousandBlades \(IronBlades, guard form\) cast 0\.10s fragments=3 cooldown 10\.0s", 2),
+          # one block press: the guard form cast inside the parry window leaves block and parry state on their own timeline
+          (r"(?s)STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=1 react=0 atk=0 montage=Montage_Shield_Block\S+ dist=\d+\s.*?guard form\) cast 0\.10s fragments=3"
+           r".*?STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=1 react=0 atk=0.*?STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=0 react=0 atk=0 montage=Montage_Shield_Block"
+           r".*?STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=0 react=0 atk=0", True),
+          (r"IRON PERIMETER BP_Player\S+ up: 3 charge\(s\), 120 cm, 5\.0s", 2), (r"shield up 18\.0", 2),
+          (r"orbit drawn=0 blocked=0 ring drawn=3 blocked=0", True),
+          (r"(?s)intercepts TestPower \(2 left\).*?intercepts TestPower \(1 left\).*?intercepts TestPower \(0 left\).*?down \(spent, 0 charge\(s\) unused\)"
+           r".*?PROJECTILE TestPower hit BP_Player\S+ after \d+ \(landed=1\).*?shield absorbed 10\.0 of 10\.0", True),
+          (r"PROJECTILE TestPower intercepted by BP_Player\S+'s perimeter", 3),
+          (r"down \(expired, 2 charge\(s\) unused\)", 1),
+          (r"(?s)down \(defeated, 3 charge\(s\) unused\).*?reset \(defeated\) -> 0/6.*?ring drawn=0 blocked=0", True),
+          (r"blocked=[1-9]", False), (r"ThousandBlades hit BP_Player", False), (r"ThousandBlades cancelled", False)]),
+        ("Horde: volley at the nearest enemy, guarded perimeter intercepts an enemy's projectiles", "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry?Hero=Ayla?DevHeroes=1",
+         "ayla_blades_horde.txt",
+         [(r"IRON DRAW BP_Player\S+ \[server, owner\] orbit drawn=6 blocked=0", True),
+          (r"ThousandBlades \(IronBlades\) cast 0\.20s target=BP_Enemy\S+ momentum-0 fragments=6 cooldown 6\.0s", 1),
+          (r"PROJECTILE ThousandBlades hit BP_Enemy\S+ after \d+ \(landed=1\)", (1, 6)),
+          (r"ThousandBlades \(IronBlades, guard form\) cast 0\.10s fragments=4 cooldown 10\.0s", 1),
+          (r"IRON PERIMETER BP_Player\S+ up: 4 charge", 1),
+          (r"(?s)intercepts TestBarrage \(3 left\).*?intercepts TestBarrage \(2 left\).*?down \(expired, 2 charge\(s\) unused\)", True),
+          (r"blocked=[1-9]", False)]),
+        ("Story: volley, then a guarded perimeter that expires unspent", "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story?Hero=Ayla?DevHeroes=1",
+         "ayla_blades_story.txt",
+         [(r"ThousandBlades \(IronBlades\) cast 0\.20s target=\S+ momentum-0 fragments=3 cooldown 6\.0s", 1), (r"ThousandBlades blade 3/3", 1),
+          (r"ThousandBlades \(IronBlades, guard form\) cast 0\.10s fragments=2 cooldown 10\.0s", 1),
+          (r"ring drawn=2 blocked=0", True), (r"down \(expired, 2 charge\(s\) unused\)", 1), (r"blocked=[1-9]", False)]),
+        ("another hero: no Thousand Blades, no iron", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_blades_rules.txt",
+         [(r"ThousandBlades", False), (r"IRON PERIMETER", False), (r"IRON DUMP 0 fighter\(s\) with fragments", True)]),
+    ],
+    "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
     "AylaIronMP": [],  # multiplayer only: the server pays a remote Ayla's blocks; she sees her own count
     "BossColdMP": [],  # multiplayer only: a cold-loaded first boulder at a remote defender, who sees its warning and dodges it
     "AylaMP": [],  # multiplayer only: Ayla against a remote Ayla in Duel
@@ -546,7 +590,18 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
-    "AylaIronMP": ("Ayla", "ayla_iron_mp_host.txt",
+    "AylaBladesMP": ("Ayla", "ayla_blades_mp_host.txt",
+                     [(r"ThousandBlades \(IronBlades\) cast 0\.20s target=BP_Player\S+ momentum-0 fragments=6", True),  # the host at the remote
+                      (r"PROJECTILE ThousandBlades hit BP_Player\S+ after \d+ \(landed=1\)", (6, 12)),
+                      (r"ThousandBlades \(IronBlades\) cast 0\.20s target=\S+ momentum-0 fragments=6 cooldown 6\.0s", 2),  # host's, then the remote's
+                      (r"ThousandBlades \(IronBlades, guard form\) cast 0\.10s fragments=6 cooldown 10\.0s", 1),     # the remote's guard, read on the server
+                      (r"IRON PERIMETER BP_Player\S+ up: 6 charge", 1), (r"PROJECTILE TestBarrage intercepted by BP_Player\S+'s perimeter", 3),
+                      (r"IRON DRAW BP_Player\S+ \[server, observer\] orbit drawn=\d blocked=0 ring drawn=3 blocked=0", True),
+                      (r"down \(expired, 3 charge\(s\) unused\)", 1), (r"blocked=[1-9]", False)],
+                     [(r"ThousandBlades guard form shown \(remote\)", 1),
+                      (r"IRON PERIMETER BP_Player\S+ \[client, owner\] 6 charge\(s\)", True), (r"IRON PERIMETER BP_Player\S+ \[client, owner\] 3 charge\(s\)", True),
+                      (r"IRON DRAW BP_Player\S+ \[client, owner\] orbit drawn=\d blocked=0 ring drawn=3 blocked=0", True),
+                      (r"IRON DRAW BP_Player\S+ \[client, observer\]", True), (r"blocked=[1-9]", False)]),    "AylaIronMP": ("Ayla", "ayla_iron_mp_host.txt",
                    [(r"IRON BP_Player\S+ \+[12] \((block|parry) from BP_Player\S+\)", True),
                     (r"IRON SENSE BP_Player\S+ exposes BP_Player\S+", True), (r"-> [7-9]/6", False)],
                    [(r"IRON BP_Player\S+ \[client\] now [1-6]/6", True), (r"IRON SENSE \S+ marks [1-9]", False)]),

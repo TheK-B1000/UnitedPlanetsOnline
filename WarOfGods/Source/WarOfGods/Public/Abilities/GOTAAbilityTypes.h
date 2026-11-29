@@ -30,7 +30,13 @@ enum class EGOTAAbilityKind : uint8
 	/** Pull the target toward the caster (range + line-of-sight validated). */
 	Pull,
 	/** Apply a debuff to enemies in Radius for StatusDuration. */
-	Aura
+	Aura,
+	/**
+	 * Ayla's Thousand Blades: spends her iron fragments. Attack form (not guarding): one projectile per fragment,
+	 * HitInterval apart, at the target in the ArcDegrees cone within Range (an exposed target first; none: straight
+	 * ahead). Defense form (guarding): a perimeter that intercepts one hostile projectile per fragment, plus Shielded.
+	 */
+	IronBlades
 };
 
 /** Status effects the ability layer owns. Health is never written here — see the authority contract. */
@@ -139,6 +145,26 @@ struct WAROFGODS_API FGOTAAbilityDef
 	/** Seconds the area keeps applying the ability's element to whoever stands in it (radius = Radius). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Balance") float ZoneDuration = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Balance") float ZoneInterval = 1.f;
+
+	// --- Ayla, Checkpoint 3: iron fragments and guard forms (IronBlades; 0 = unused) ---
+	/** Spends all of the caster's iron fragments, at least this many; fewer refuses the cast (nothing spent, no cooldown). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") int32 FragmentCostMin = 0;
+	/** Attack form: projectile speed (cm/s) and collision radius; Range is its reach, ArcDegrees its targeting cone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float ProjectileSpeed = 2400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float ProjectileRadius = 20.f;
+	/** Defense form (chosen when the server sees the caster guarding at activation): wind-up, cooldown, duration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardCastTime = 0.1f;
+	/** 0 = same as Cooldown. Both forms share the slot's cooldown. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardCooldown = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardDuration = 5.f;
+	/** Perimeter ring radius (cm): each spent fragment intercepts one hostile delivery projectile reaching it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardRadius = 120.f;
+	/** Shielded strength per spent fragment, for GuardDuration (the existing Shielded status). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardShieldPerFragment = 0.f;
+	/** Attack form projectile drawing (any screen). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") TSoftObjectPtr<UParticleSystem> ProjectileFX;
+	/** Defense form cast effect on the caster (the attack form uses CastFX and Animation). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") TSoftObjectPtr<UParticleSystem> GuardFX;
 
 	// --- presentation ---
 	/** Hero-specific animation played on the visible body (Paragon sequence). */

@@ -1,0 +1,21 @@
+# Ayla Checkpoint 3.2 multiplayer (2026-11-28), host side. Host Ayla volleys the remote Ayla; the remote volleys, then
+# guards and casts a Perimeter; the host's reactive barrage tests it (three of six charges spent, the rest expire).
+waitplayers 2 120
+gota.Iron.Regen off
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.AI off
+gota.Ability.Place 600
+gota.Duel.Face 0
+gota.Iron.Set 6
+gota.Ability.Use 0 0
+wait 2
+gota.Iron.Dump
+gota.Iron.Set 6
+gota.Iron.Barrage 3 0.5 40
+wait 7
+gota.Iron.Set 6
+wait 9.5
+gota.Iron.Dump
+wait 25
+quit

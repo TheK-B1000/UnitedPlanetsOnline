@@ -1,0 +1,27 @@
+# Ayla Checkpoint 3.2 (2026-11-28): Thousand Blades in Horde, through the local input path (gota.Net.Ability).
+# Volley with 6 fragments; then a guarded Perimeter that intercepts an enemy's delivery projectiles.
+r.MotionBlurQuality 0
+# Setup only (not balance): Sustain keeps the idle test player alive through the wave.
+gota.Net.Sustain 60 70
+wait 20
+gota.Iron.Regen off
+gota.Iron.Set 6
+wait 0.3
+gota.Iron.Dump
+gota.Net.Ability 0
+wait 1.5
+gota.Iron.Dump
+wait 5
+gota.Iron.Set 4
+gota.Iron.Barrage 2 0.5 10
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.2
+gota.Net.Ability 0
+wait 2
+gota.Iron.Dump
+wait 4
+gota.Iron.Dump
+gota.Net.Sustain 0
+quit

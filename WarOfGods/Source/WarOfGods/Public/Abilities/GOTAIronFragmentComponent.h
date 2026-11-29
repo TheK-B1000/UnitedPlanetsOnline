@@ -65,6 +65,16 @@ public:
 	/** Server, tests: pause or resume passive regeneration (resuming restarts its clock). */
 	void DebugRegen(bool bOn);
 	FString DescribeState() const;
+	/** This peer's drawing: orbit and ring pieces actually drawable (visible and not hidden in game). */
+	FString DescribePresentation() const;
+
+	/** Server, Thousand Blades' Perimeter: Charges fragments lock into a ring of Radius for Duration. Replaces any ring. */
+	void StartPerimeter(int32 Charges, float Duration, float Radius);
+	int32 GetPerimeterCharges() const { return PerimeterCharges; }
+	/** Any peer: Pawn's perimeter ring radius while it has charges, else 0 (the projectile sweep widens its catch to it). */
+	static float PerimeterRadiusFor(const APawn* Pawn);
+	/** Server: a hostile delivery projectile reached Victim's ring. Spends a charge and returns true, or false if no ring. */
+	static bool TryIntercept(APawn* Victim, FName Label);
 
 	// Tunables (provisional, author-approved defaults 2026-11-28)
 	float BlockThreatMinimum = 5.f;
@@ -83,6 +93,11 @@ protected:
 	UFUNCTION()
 	void OnRep_Fragments();
 
+	UFUNCTION()
+	void OnRep_Perimeter();
+
+	void EndPerimeter(const TCHAR* Why);
+
 	void TickServer(double Now);
 	void TickPresentation(float DeltaTime);
 	void Gain(int32 Count, const TCHAR* Why);
@@ -98,6 +113,16 @@ protected:
 	UPROPERTY(Replicated)
 	int32 MaxFragments = 0;
 
+	/** Perimeter charges left (0 = no ring) and the ring's radius; every peer draws the ring from these. */
+	UPROPERTY(ReplicatedUsing = OnRep_Perimeter)
+	int32 PerimeterCharges = 0;
+
+	UPROPERTY(Replicated)
+	float PerimeterRadius = 0.f;
+
+	double PerimeterEndsAt = 0.0;
+	int32 LastLoggedPerimeter = 0;
+
 	// Server bookkeeping
 	double LastSpentAt = -100.0;
 	double NextRegenAt = 0.0;
@@ -111,6 +136,9 @@ protected:
 	// from her ability set (IronFragmentMesh / IronFragmentMaterial), which every peer loads from the replicated HeroId.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Orbit;
+	/** The perimeter's locked fragments (same mesh), drawn from PerimeterCharges. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Ring;
 	bool bOrbitTried = false;
 	float OrbitAngle = 0.f;
 	FDelegateHandle HUDHandle;
