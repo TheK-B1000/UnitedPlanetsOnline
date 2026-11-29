@@ -1,0 +1,20 @@
+# Ayla Checkpoint 3.3 (2026-11-28): Living Arsenal in Story through the local input path. No enemy is near at the start:
+# an offensive press is refused (nothing spent, no cooldown); a guarded press makes the Shield.
+r.MotionBlurQuality 0
+wait 15
+gota.Iron.Regen off
+gota.Iron.Set 4
+wait 0.3
+gota.Net.Ability -1 1
+wait 0.5
+gota.Iron.Dump
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Net.Ability -1 1
+wait 1
+gota.Iron.Dump
+wait 4.5
+gota.Iron.Dump
+quit

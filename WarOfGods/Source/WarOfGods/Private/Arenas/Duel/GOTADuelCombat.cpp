@@ -126,6 +126,15 @@ bool FGOTABlueprintCombat::SetNumber(UObject* Obj, FName Name, double Value)
 	return false;
 }
 
+double FGOTABlueprintCombat::GetNumber(const UObject* Obj, FName Name, double Default)
+{
+	const FProperty* P = Obj ? FindFProperty<FProperty>(Obj->GetClass(), Name) : nullptr;
+	if (const FDoubleProperty* D = CastField<FDoubleProperty>(P)) { return D->GetPropertyValue_InContainer(Obj); }
+	if (const FFloatProperty* F = CastField<FFloatProperty>(P)) { return F->GetPropertyValue_InContainer(Obj); }
+	if (const FIntProperty* I = CastField<FIntProperty>(P)) { return I->GetPropertyValue_InContainer(Obj); }
+	return Default;
+}
+
 int64 FGOTABlueprintCombat::FindEnumValue(const UEnum* Enum, const FString& DisplayName, int64 Fallback)
 {
 	if (!Enum)
@@ -981,8 +990,16 @@ void UGOTADuelFighterComponent::HandleBlocked(bool bCanBeParried, AActor* Damage
 		GrantMomentum(BlockMomentum, TEXT("block"));
 		EmitCue(EGOTADuelCue::Blocked, DamageCauser);
 	}
-	// Ayla: iron fragments and Iron Sense's exposure (nothing for a fighter without fragments).
-	UGOTAIronFragmentComponent::NoteDefense(GetOwner(), bPerfect ? EGOTAIronDefense::Parry : EGOTAIronDefense::Block, DamageCauser);
+	// The blocked hit's real damage, set by BPC_DamageSystem::TakeDamage just before OnBlocked (author-approved Blueprint
+	// report, 2026-11-29). Read once and cleared, so a later block without a report can never reuse it.
+	float BlockedAmount = -1.f;
+	if (UActorComponent* DS = UGOTACombatantObserver::FindDamageSystem(GetOwner()))
+	{
+		BlockedAmount = static_cast<float>(FGOTABlueprintCombat::GetNumber(DS, TEXT("GOTA_LastBlockedDamage"), -1.0));
+		FGOTABlueprintCombat::SetNumber(DS, TEXT("GOTA_LastBlockedDamage"), -1.0);
+	}
+	// Ayla: iron fragments, Iron Sense's exposure and the Shield's reflection (nothing for a fighter without fragments).
+	UGOTAIronFragmentComponent::NoteDefense(GetOwner(), bPerfect ? EGOTAIronDefense::Parry : EGOTAIronDefense::Block, DamageCauser, BlockedAmount);
 }
 
 void UGOTADuelFighterComponent::GrantMomentum(float Amount, const TCHAR* Reason)

@@ -67,6 +67,8 @@ struct WAROFGODS_API FGOTABlueprintCombat
 	static bool GetBool(const UObject* Obj, FName Name, bool bDefault = false);
 	static bool SetBool(UObject* Obj, FName Name, bool bValue);
 	static bool SetNumber(UObject* Obj, FName Name, double Value);
+	/** A Blueprint number variable (double, float or int), or Default if Obj has none by that name. */
+	static double GetNumber(const UObject* Obj, FName Name, double Default = 0.0);
 	/**
 	 * Calls a Blueprint function. Object params receive Target; enum params receive the entry whose
 	 * display name is EnumEntry (when given); numeric params receive Number; bools stay false.

@@ -1,0 +1,131 @@
+# Ayla Checkpoint 3.3 (2026-11-28): Living Arsenal rules in Duel against the AI champion (frozen unless driven).
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Iron.Regen off
+# 1. refusals, nothing spent and no cooldown: out of range (8 m), then too few fragments for the Spear (2 of 3)
+gota.Ability.Place 800 1
+gota.Iron.Set 6
+wait 0.5
+gota.Ability.Use 0 1
+wait 0.3
+gota.Iron.Dump
+gota.Ability.Dump
+gota.Ability.Place 450 1
+gota.Iron.Set 2
+wait 0.5
+gota.Ability.Use 0 1
+wait 0.3
+gota.Iron.Dump
+# 2. Spear at 4.5 m: 18 and knockback, 3 spent, cooldown 5 s; pressed again: cooldown
+gota.Iron.Set 6
+gota.Ability.Use 0 1
+wait 1.2
+gota.Iron.Dump
+gota.Ability.Dump
+gota.Ability.Use 0 1
+wait 0.3
+# 3. hysteresis at 3 m (30 cm): from Spear, 3.2 m is still Spear; 2.5 m is Striker; from Striker, 3.2 m is still Striker;
+#    3.5 m is Spear
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 320 1
+wait 0.4
+gota.Ability.Use 0 1
+wait 1.2
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 250 1
+wait 0.4
+gota.Ability.Use 0 1
+wait 1.6
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 320 1
+wait 0.4
+gota.Ability.Use 0 1
+wait 1.6
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 350 1
+wait 0.4
+gota.Ability.Use 0 1
+wait 1.2
+# 4. the Spear and a guarding champion: blocked unless the champion is exposed (then the block is pierced)
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 450 1
+wait 0.4
+gota.Duel.Call 1 StartBlock
+wait 0.1
+gota.Duel.State 1
+gota.Ability.Use 0 1
+wait 1.4
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 450 1
+wait 0.4
+gota.Ability.Status 1 Vulnerable 3 0.15 0
+gota.Duel.Call 1 StartBlock
+wait 0.1
+gota.Duel.State 1
+gota.Ability.Use 0 1
+wait 1.4
+# 5. Shield: a plain block before it reflects nothing; with it, Fortified 0.25 and each plain block reflects 50% of its real damage (the slash: 10)
+gota.Ability.ResetCooldowns
+gota.Ability.Place 160 1
+wait 1.5
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Net.EnemyAttack ShortRangeAttack 0
+wait 1.6
+gota.Iron.Set 6
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Duel.State 0
+gota.Ability.Use 0 1
+gota.Duel.State 0
+gota.Net.EnemyAttack ShortRangeAttack 0
+wait 0.4
+gota.Duel.State 0
+wait 0.9
+gota.Ability.Place 160 1
+wait 0.3
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Net.EnemyAttack ShortRangeAttack 0
+wait 1.5
+gota.Iron.Dump
+gota.Ability.Dump
+# 6. the Shield ends after 4 s; defeat clears everything
+wait 3
+gota.Iron.Dump
+# 7. while shielded, never reflected: a parry (the hit lands inside the parry window) and a blocked C++ hit
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Ability.Place 160 1
+wait 0.3
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Ability.Use 0 1
+wait 1.6
+gota.Ability.Place 160 1
+gota.Net.EnemyAttack ShortRangeAttack 0
+wait 0.3
+gota.Net.LocalCall StartBlock
+wait 0.6
+gota.Iron.Hit 8
+wait 1
+gota.Iron.Dump
+wait 2
+gota.Ability.ResetCooldowns
+gota.Iron.Set 6
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Ability.Use 0 1
+wait 0.5
+gota.Net.Hurt 0 999
+wait 1
+gota.Iron.Dump
+wait 2
+quit

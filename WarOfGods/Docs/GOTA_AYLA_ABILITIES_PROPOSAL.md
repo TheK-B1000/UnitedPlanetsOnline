@@ -319,3 +319,55 @@ Verification, editor, first pass, `--only AylaBlades,AylaBladesMP,AylaIron,AylaI
 - Regressions: Ayla, AylaDodgeMP, AylaIron, AylaIronMP, CombatVisAyla, Defense, Heroes, Delivery (projectile, zone, reset, caster death, multiplayer) all pass.
 
 Not yet verified: packaged builds (checkpoint 6), and the Perimeter against a boss's projectile (MoltenBoulder) and under network latency.
+
+### Checkpoint 3: Living Arsenal (verified 2026-11-29)
+
+Code: `EGOTAAbilityKind::IronArsenal`, `EGOTAArsenalForm` and `FGOTAAbilityForm` (`NearForm`, `FarForm`, `FormSwitchDistance`, `FormHysteresis`, plus the guard fields `GuardRecoveryTime`, `GuardFragmentCost`, `GuardStatus`, `GuardStatusMagnitude`, `GuardReflectFraction`) in `GOTAAbilityTypes.h`; `EvaluateArsenal` and `ResolveArsenal` in `UGOTAHeroAbilityComponent`; the Shield's reflection on `UGOTAIronFragmentComponent` (`StartReflect`, `EndReflect`, pending reflections applied on the next server tick). No new damage, health, status or cooldown system: the strikes and the reflection go through `FGOTABlueprintCombat::ApplyDamage`, Striker through the existing `DamageInArc`, the protection is the existing `Fortified`, the cooldown is the slot's.
+
+Behaviour as built (provisional numbers from the proposal):
+
+| | Striker (near) | Spear (far) | Shield (guarding) |
+|---|---|---|---|
+| Chosen by | the server: the opponent within 3 m (hysteresis ±30 cm: stays Striker up to 3.3 m, switches back below 2.7 m) | the opponent from 3 m to 6 m, in line of sight | the server's own `IsBlocking \|\| IsWithinParryWindow` at activation |
+| Cost | 3 fragments | 3 fragments | 2 fragments |
+| Effect | 3 hits of 7, 0.2 s apart, 110° arc, 3 m; the last staggers | one thrust of 18, 6 m by 60 cm, knockback 400, staggers; blockable unless the target is exposed (Vulnerable), then it pierces the block | Fortified x0.25 for 4 s; each genuinely blocked hostile Blueprint melee hit reflects 50% of its real damage to the attacker |
+| Cast / recovery | 0.15 s / 0.4 s | 0.35 s / 0.45 s | 0.1 s / 0.1 s; leaves `Attacking`, `CanMove`, movement and the character mesh alone |
+| Refused | no opponent in reach (`NoTarget`/`OutOfRange`/`NoLineOfSight`), too few fragments, cooldown: nothing spent, no cooldown | same | too few fragments |
+
+Cooldown 5 s for every form. Her own HUD previews the next form (`ARSENAL STRIKER/SPEAR/SHIELD`, replicated to the owner only).
+
+**Shield reflection (the author's 2026-11-29 decision: the real 50%, not a flat value).** The blocked hit's real damage is only known inside the Blueprint, where blocking cancels it before C++ sees it. `BPC_DamageSystem.TakeDamage` now sets a new variable `GOTA_LastBlockedDamage` (double, default -1, category GOTA) from `S_DamageInfo.Amount` on the blocked branch only, immediately before `Call On Blocked`. Nothing else in the graph changed: block, parry, damage, Fortified and animation timing are as before. `UGOTADuelFighterComponent::HandleBlocked` reads it once, resets it to -1 (so a later block never reuses an old value) and passes it to `NoteDefense`. Rules:
+
+- server only; only plain blocks (never parries) of a hostile, living opponent's Blueprint melee attack. A C++ hit (abilities, projectiles, reflections) is never reflected;
+- at most once per attacker every 0.5 s;
+- the reflection is applied on the next server tick through `ApplyDamage`, unblockable and unparryable, while a guard flag is set, so it can never be blocked and reflected again (no loops).
+
+The Blueprint change was made with the editor-only `gota.Dev.PatchBlockedDamage [apply]` (dry run by default; idempotent; compiles and refuses to save on a compile error). Backup of the original asset: `Saved/Backups/BPC_DamageSystem_before_blocked_damage_2026-11-29.uasset` (SHA256 `81806EA40AA5CE0971DA595EB4E05CA31999C18CB161D7C4A1CF4F44A87F4334`). A fresh load of the graph with `gota.Dev.DumpBlueprint` confirmed the change. `BPC_DamageSystem` is shared by every character, so the final verification ran the whole suite.
+
+Temporary stand-ins: Countess Blade Siphon effects for all three forms. Animations: Ayla's own `AS_Ayla_Triple_Combo_Attack_InPlace` (Striker, rate 1.3) and `AS_Ayla_Grip_and_Throw_Down` (Spear, rate 1.4); the Shield plays nothing on the body (it would end the guard).
+
+Test-only additions (non-shipping): `gota.Iron.Provoke <Function> [seconds] [remote]` (once Ayla's Shield is up, the nearest hostile, or with `remote` the nearest non-local one, calls that Blueprint attack once, so multiplayer does not depend on script clocks), and `gota.Dev.PatchBlockedDamage`.
+
+Melee damage values tested: the AI champion's slash (10, reflects 5.0, Duel) and a player's combo hit (20, reflects 10.0, multiplayer). The 20 case is player against player because the AI champion's fighter component never reports its own blocks (`OnBlocked` is not bound for it), so it cannot be a defender in a reflection test.
+
+Verification, editor:
+
+| Run | Build | Result | Notes |
+|---|---|---|---|
+| `arsenal_ed1` | provisional (flat 5) | 38 passed, 1 failed | All Living Arsenal cases passed, multiplayer included. The failure was the Thousand Blades rules case: its cooldown regex still expected one ability (`cd=[ThousandBlades:0.0]`). Test fixed; no gameplay change. Kept as evidence for the provisional version only |
+| `arsenal_final_ed1` (first pass, whole suite) | final (50%) | 100 passed, 1 failed, 1 inconclusive, 11 deferred | Failed: `AylaArsenalMP`. The reflection was right (10.0 of 20.0) but the test was wrong in three ways: the "never another amount" pattern matched the Shield's own "reflects 50% of" line, the client's expected count of remote guard forms did not include the host's new Shield, and the host's Shield expired 35 ms before the reflection landed, so anti-recursion was not exercised. Inconclusive: `CombatVis` multiplayer (Cortado at 88% CPU). Deferred: `Delivery` and `EnemyPower` (busy again for over 5 min) |
+| `arsenal_final_mp2` | final | `AylaArsenalMP` passed | The host now raises its Shield 1.5 s later; it was up from 36.1 s to 40.1 s, the reflection of 10.0 landed at 38.6 s and nothing came back. Asserted in order |
+| `arsenal_final_rest` | final | **12 passed**, 0 failed, 0 inconclusive, 0 deferred | Reruns of `CombatVis` multiplayer and every `Delivery` and `EnemyPower` case; no waiting |
+
+Together: every case of the suite passed on the final code (the 100 first-pass passes, then the 13 reruns); the first pass's failure, inconclusive and deferrals are recorded above as they were.
+
+What the final runs show:
+
+- Duel rules: out of range refused; too few fragments refused; Spear at 4.5 m for 18; cooldown refused; hysteresis at 3.2 m (Spear), 2.5 m (Striker), 3.2 m (stays Striker), 3.5 m (Spear); Striker 3 x 7; a Spear blocked by an unexposed guard (`landed=0`) and piercing an exposed one; Shield inside the parry window with block and parry on their usual timeline, Fortified x0.25 for 4 s; two shielded blocks of the champion's 10-damage slash reflect 5.0 each; under the Shield a parry and a blocked 8-damage C++ hit reflect nothing; expiry; defeat ends the Shield and resets fragments.
+- Horde: an offensive form at the nearest enemy, then a guarded Shield. Story: no target in reach is refused with nothing spent; a guarded press makes the Shield. Another hero: no Living Arsenal, no reflection.
+- Multiplayer: a remote Ayla's Spear, Striker and Shield chosen by the server from her own input; her client previews SPEAR, STRIKER and SHIELD; the host's 20-damage combo into her Shield reflects 10.0 while the host's own Shield is up, and is not reflected back.
+- The rest of the suite (every hero, status, element, delivery, boss, combat visibility and multiplayer case) is unchanged by the Blueprint edit.
+
+Not yet verified: packaged builds (checkpoint 6), reflection under network latency, and blocks of a boss's melee attack.
+
+Possible follow-up (not done, outside this checkpoint): Iron Sense's 5-damage threat threshold could use `GOTA_LastBlockedDamage` for Blueprint attacks instead of the documented exception.

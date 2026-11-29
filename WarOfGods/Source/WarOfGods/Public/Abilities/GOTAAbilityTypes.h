@@ -36,7 +36,49 @@ enum class EGOTAAbilityKind : uint8
 	 * HitInterval apart, at the target in the ArcDegrees cone within Range (an exposed target first; none: straight
 	 * ahead). Defense form (guarding): a perimeter that intercepts one hostile projectile per fragment, plus Shielded.
 	 */
-	IronBlades
+	IronBlades,
+	/**
+	 * Ayla's Living Arsenal: the form follows the situation, decided on the server. Guarding: Shield (GuardStatus on
+	 * herself for GuardDuration, and her plain blocks of melee reflect GuardReflectFraction of their real damage). Otherwise by the target's
+	 * distance: NearForm (Striker, an arc combo) up to FormSwitchDistance, FarForm (Spear, a line thrust that pierces an
+	 * exposed target's block) up to FarForm.Range, with FormHysteresis at the boundary. No valid target: refused.
+	 */
+	IronArsenal
+};
+
+/** Living Arsenal's form (what the server would make now, and what a cast made). */
+UENUM(BlueprintType)
+enum class EGOTAArsenalForm : uint8
+{
+	None,
+	Striker,
+	Spear,
+	Shield
+};
+
+/** One attack form of a multi-form ability (Living Arsenal's Striker and Spear). */
+USTRUCT(BlueprintType)
+struct WAROFGODS_API FGOTAAbilityForm
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float Damage = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float CastTime = 0.3f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float RecoveryTime = 0.4f;
+	/** Reach (cm). The Spear's line length; the Striker's arc radius. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float Range = 300.f;
+	/** Line width (cm), for a line form. 0 = an arc of ArcDegrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float Width = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float ArcDegrees = 110.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") int32 HitCount = 1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float HitInterval = 0.2f;
+	/** Knockback speed on a landed hit (0 = none). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float Magnitude = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") int32 FragmentCost = 0;
+	/** Response of every hit but the last; the last uses the ability's HitResponse. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") FString EarlyHitResponse = TEXT("None");
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") TSoftObjectPtr<UAnimSequenceBase> Animation;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Form") float AnimPlayRate = 1.f;
 };
 
 /** Status effects the ability layer owns. Health is never written here — see the authority contract. */
@@ -165,6 +207,18 @@ struct WAROFGODS_API FGOTAAbilityDef
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") TSoftObjectPtr<UParticleSystem> ProjectileFX;
 	/** Defense form cast effect on the caster (the attack form uses CastFX and Animation). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") TSoftObjectPtr<UParticleSystem> GuardFX;
+	/** Defense form recovery (0 = none). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardRecoveryTime = 0.f;
+	/** Living Arsenal's Shield: fixed fragment cost, its status on herself, and the fraction of each blocked melee hit's real damage it returns. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") int32 GuardFragmentCost = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") EGOTAStatus GuardStatus = EGOTAStatus::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardStatusMagnitude = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float GuardReflectFraction = 0.f;
+	/** Living Arsenal: Striker (near) and Spear (far), the distance between them, and the hysteresis around it (cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") FGOTAAbilityForm NearForm;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") FGOTAAbilityForm FarForm;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float FormSwitchDistance = 300.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float FormHysteresis = 30.f;
 
 	// --- presentation ---
 	/** Hero-specific animation played on the visible body (Paragon sequence). */

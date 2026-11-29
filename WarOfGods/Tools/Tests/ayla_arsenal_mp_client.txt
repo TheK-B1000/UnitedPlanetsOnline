@@ -1,0 +1,18 @@
+# Remote side of ayla_arsenal_mp_host: three presses of Living Arsenal through its own input; the server decides the
+# form each time (its HUD preview shows it first).
+wait 18
+gota.Test.Body
+wait 6
+gota.Net.Ability -1 1
+wait 8
+gota.Net.Ability -1 1
+wait 6
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Net.Ability -1 1
+wait 3
+gota.Iron.Dump
+wait 30
+quit

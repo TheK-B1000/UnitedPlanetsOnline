@@ -1,0 +1,32 @@
+# Ayla Checkpoint 3.3 multiplayer (2026-11-28), host side. The remote Ayla casts Living Arsenal through her own input;
+# the server picks Spear at 4.5 m, Striker at 2 m and Shield while she guards. The host's reactive provoke attacks into
+# her Shield, which reflects 50% of the combo hit's 20; the host's own Shield must not reflect that back.
+waitplayers 2 120
+gota.Iron.Regen off
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.AI off
+gota.Ability.Place 450
+gota.Iron.Set 6
+wait 8
+gota.Ability.Place 200
+gota.Iron.Set 6
+gota.Ability.ResetCooldowns
+wait 6.5
+# anti-recursion: the host raises its own Shield first (its guard ends before it attacks; the Shield lasts 4 s), so the
+# remote's reflection lands on a shielded Ayla and must not be reflected back
+# (raised 1.5 s later than the first version, whose Shield expired 35 ms before the reflection landed)
+wait 1.5
+gota.Iron.Set 6
+gota.Duel.Call 0 StartBlock
+wait 0.15
+gota.Ability.Use 0 1
+wait 0.1
+gota.Ability.Place 160
+gota.Iron.Set 6
+gota.Ability.ResetCooldowns
+gota.Iron.Provoke MeleeAttack 30 remote
+wait 10
+gota.Iron.Dump
+wait 25
+quit

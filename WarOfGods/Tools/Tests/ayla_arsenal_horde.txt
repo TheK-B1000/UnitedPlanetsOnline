@@ -1,0 +1,23 @@
+# Ayla Checkpoint 3.3 (2026-11-28): Living Arsenal in Horde through the local input path. The wave closes on the idle
+# player, so an offensive form has a near target; then a guarded Shield while the wave keeps attacking.
+r.MotionBlurQuality 0
+# Setup only (not balance): Sustain keeps the idle test player alive through the wave.
+gota.Net.Sustain 60 70
+wait 22
+gota.Iron.Regen off
+gota.Iron.Set 6
+wait 0.3
+gota.Net.Ability -1 1
+wait 1.6
+gota.Iron.Dump
+wait 4
+gota.Iron.Set 6
+gota.Net.LocalCall MeleeStance
+wait 0.5
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Net.Ability -1 1
+wait 5
+gota.Iron.Dump
+gota.Net.Sustain 0
+quit

@@ -120,6 +120,31 @@ bool UGOTAIronFragmentComponent::TryIntercept(APawn* Victim, FName Label)
 	return true;
 }
 
+void UGOTAIronFragmentComponent::StartReflect(float Duration, float Fraction)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || Duration <= 0.f || Fraction <= 0.f)
+	{
+		return;
+	}
+	ReflectUntil = GetWorld()->GetTimeSeconds() + Duration;
+	ReflectFraction = Fraction;
+	LastReflected.Reset();
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON SHIELD %s up: reflects %.0f%% of each blocked melee hit for %.1fs"), *GetNameSafe(GetOwner()), Fraction * 100.f, Duration);
+}
+
+void UGOTAIronFragmentComponent::EndReflect(const TCHAR* Why)
+{
+	if (ReflectUntil <= 0.0)
+	{
+		return;
+	}
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON SHIELD %s down (%s)"), *GetNameSafe(GetOwner()), Why);
+	ReflectUntil = 0.0;
+	ReflectFraction = 0.f;
+	LastReflected.Reset();
+	PendingReflect.Reset();
+}
+
 void UGOTAIronFragmentComponent::OnRep_Perimeter()
 {
 	if (PerimeterCharges != LastLoggedPerimeter)
@@ -179,7 +204,13 @@ void UGOTAIronFragmentComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 // ============================================================================ server
 
-void UGOTAIronFragmentComponent::NoteDefense(AActor* Defender, EGOTAIronDefense Kind, AActor* Attacker)
+namespace
+{
+	/** Set while a Shield reflection is being applied: nothing it causes may reflect again (anti-recursion). */
+	bool GGOTAApplyingReflection = false;
+}
+
+void UGOTAIronFragmentComponent::NoteDefense(AActor* Defender, EGOTAIronDefense Kind, AActor* Attacker, float BlockedAmount)
 {
 	UGOTAIronFragmentComponent* Self = Defender ? Defender->FindComponentByClass<UGOTAIronFragmentComponent>() : nullptr;
 	if (!Self || !Defender->HasAuthority() || !Self->GetWorld() || Self->MaxFragments <= 0)
@@ -221,6 +252,23 @@ void UGOTAIronFragmentComponent::NoteDefense(AActor* Defender, EGOTAIronDefense 
 	}
 	// Iron Sense: the attacker is exposed whether or not this success pays.
 	Self->Expose(From, Now);
+	// Living Arsenal's Shield: a plain block (never a parry) of a hostile's Blueprint melee hit returns ReflectFraction of
+	// that hit's real damage, as BPC_DamageSystem reported it before the block cancelled it. Never reflected: a C++ hit
+	// (Amount >= 0: abilities, projectiles, other reflections), a hit with no reported amount, and anything a reflection
+	// itself causes. The hostility check above already excluded allies and herself.
+	if (Kind == EGOTAIronDefense::Block && Amount < 0.f && BlockedAmount > 0.f && !GGOTAApplyingReflection
+		&& Now < Self->ReflectUntil && Self->ReflectFraction > 0.f)
+	{
+		if (const double* Last = Self->LastReflected.Find(From); !Last || Now - *Last >= Self->ReflectGap)
+		{
+			Self->LastReflected.Add(From, Now);
+			Self->PendingReflect.Add({ From, BlockedAmount });
+		}
+		else
+		{
+			UE_LOG(LogGOTAIron, Log, TEXT("IRON SHIELD %s: no reflection to %s (same attacker %.2fs ago)"), *GetNameSafe(Defender), *GetNameSafe(From), Now - *Last);
+		}
+	}
 	// One reward event per attacker every PerAttackerGap seconds (the event still pays its 1 or 2).
 	if (const double* Last = Self->LastRewardFrom.Find(From); Last && Now - *Last < Self->PerAttackerGap)
 	{
@@ -312,6 +360,7 @@ void UGOTAIronFragmentComponent::ResetFragments(const TCHAR* Why)
 	LastExposed.Reset();
 	BlockGains.Reset();
 	EndPerimeter(Why);
+	EndReflect(Why);
 	UE_LOG(LogGOTAIron, Log, TEXT("IRON %s reset (%s) -> 0/%d"), *GetNameSafe(GetOwner()), Why, MaxFragments);
 }
 
@@ -332,6 +381,26 @@ void UGOTAIronFragmentComponent::TickServer(double Now)
 	if (PerimeterCharges > 0 && (Now >= PerimeterEndsAt || !bLive || bDefeated))
 	{
 		EndPerimeter(!bLive ? TEXT("round over") : bDefeated ? TEXT("defeated") : TEXT("expired"));
+	}
+	// Shield reflections queued by this frame's blocks: through the attacker's own damage system, unblockable, credited
+	// to her, never inside the attacker's TakeDamage. The shared rules (immunity, allies, defeat) decide if it lands.
+	for (const FPendingReflect& Pending : PendingReflect)
+	{
+		APawn* Attacker = Pending.Attacker.Get();
+		if (bLive && !bDefeated && Attacker && GOTAGAS::CanAffect(GetOwner(), Attacker))
+		{
+			// Unblockable, unparryable, no hit reaction or interrupt: the existing damage path, credited to her.
+			const float Reflected = Pending.Blocked * ReflectFraction;
+			TGuardValue<bool> Guard(GGOTAApplyingReflection, true);
+			const bool bLanded = FGOTABlueprintCombat::ApplyDamage(Attacker, GetOwner(), Reflected, false, false, TEXT("None"), false);
+			UE_LOG(LogGOTAIron, Log, TEXT("IRON SHIELD %s reflects %.1f of %.1f blocked to %s (landed=%d)"), *GetNameSafe(GetOwner()), Reflected, Pending.Blocked,
+				*GetNameSafe(Attacker), bLanded ? 1 : 0);
+		}
+	}
+	PendingReflect.Reset();
+	if (ReflectUntil > 0.0 && (Now >= ReflectUntil || !bLive || bDefeated))
+	{
+		EndReflect(!bLive ? TEXT("round over") : bDefeated ? TEXT("defeated") : TEXT("expired"));
 	}
 	if (!bLive || bDefeated || Fragments >= MaxFragments)
 	{
@@ -513,6 +582,28 @@ void UGOTAIronFragmentComponent::DrawHUD(AHUD* HUD, UCanvas* Canvas)
 	}
 	Canvas->SetDrawColor(FColor(190, 205, 225));
 	Canvas->DrawText(GEngine->GetSmallFont(), FString::Printf(TEXT("IRON %d/%d"), Fragments, MaxFragments), X0, Y0 + Pip + 4.f);
+
+	// Living Arsenal: the form the next press would make, as the server decides it (temporary text presentation).
+	if (const UGOTAHeroAbilityComponent* Abilities = GetOwner()->FindComponentByClass<UGOTAHeroAbilityComponent>())
+	{
+		bool bHasArsenal = false;
+		for (int32 i = 0; i < Abilities->GetNumAbilities(); ++i)
+		{
+			bHasArsenal |= Abilities->GetAbility(i) && Abilities->GetAbility(i)->Kind == EGOTAAbilityKind::IronArsenal;
+		}
+		if (bHasArsenal)
+		{
+			const EGOTAArsenalForm Next = Abilities->GetArsenalPreview();
+			const TCHAR* Label = Next == EGOTAArsenalForm::Striker ? TEXT("STRIKER") : Next == EGOTAArsenalForm::Spear ? TEXT("SPEAR")
+				: Next == EGOTAArsenalForm::Shield ? TEXT("SHIELD") : TEXT("-");
+			Canvas->DrawText(GEngine->GetSmallFont(), FString::Printf(TEXT("ARSENAL %s"), Label), X0 + 70.f, Y0 + Pip + 4.f);
+			if (static_cast<uint8>(Next) != LastShownArsenal)
+			{
+				UE_LOG(LogGOTAIron, Log, TEXT("ARSENAL PREVIEW %s [%s] %s"), *GetNameSafe(GetOwner()), GetOwner()->HasAuthority() ? TEXT("server") : TEXT("client"), Label);
+				LastShownArsenal = static_cast<uint8>(Next);
+			}
+		}
+	}
 
 	// Iron Sense (PvE only): mark every living enemy within SenseRadius, through walls.
 	int32 Marks = 0;
@@ -733,6 +824,60 @@ namespace GOTAIronCommands
 			return true;
 		}));
 	}
+	/**
+	 * gota.Iron.Provoke <Function> [seconds=20]: server. Once any fighter's Living Arsenal Shield is up, its nearest
+	 * hostile faces it and calls its Blueprint attack <Function> once (MeleeAttack for a player, ShortRangeAttack for the
+	 * AI). Reactive, so a multiplayer test does not depend on the two scripts' clocks.
+	 */
+	static FTSTicker::FDelegateHandle ProvokeHandle;
+	static void Provoke(const TArray<FString>& Args)
+	{
+		const FName Function = Args.Num() > 0 ? FName(*Args[0]) : FName(TEXT("MeleeAttack"));
+		const double Until = FPlatformTime::Seconds() + (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 20.f);
+		// remote: only a Shield on a pawn this machine does not control (the listen host's own Shield is skipped).
+		const bool bRemoteOnly = Args.Num() > 2 && Args[2].Equals(TEXT("remote"), ESearchCase::IgnoreCase);
+		if (ProvokeHandle.IsValid())
+		{
+			FTSTicker::GetCoreTicker().RemoveTicker(ProvokeHandle);
+		}
+		UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST provoke armed: %s"), *Function.ToString());
+		ProvokeHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Function, Until, bRemoteOnly](float)
+		{
+			UWorld* W = GameWorld();
+			if (!W || FPlatformTime::Seconds() > Until)
+			{
+				UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST provoke expired"));
+				ProvokeHandle.Reset();
+				return false;
+			}
+			for (TActorIterator<APawn> It(W); It; ++It)
+			{
+				const UGOTAIronFragmentComponent* C = It->FindComponentByClass<UGOTAIronFragmentComponent>();
+				APawn* From = (C && It->HasAuthority() && C->IsReflecting() && !(bRemoteOnly && It->IsLocallyControlled())) ? NearestHostile(*It) : nullptr;
+				UFunction* Fn = From ? From->FindFunction(Function) : nullptr;
+				if (!Fn || Fn->ParmsSize != 0)
+				{
+					continue;
+				}
+				FRotator Face = (It->GetActorLocation() - From->GetActorLocation()).Rotation();
+				Face.Pitch = 0.f;
+				From->SetActorRotation(Face);
+				if (AController* Ctrl = From->GetController())
+				{
+					Ctrl->SetControlRotation(Face);
+				}
+				From->ProcessEvent(Fn, nullptr);
+				UE_LOG(LogGOTAIron, Log, TEXT("IRON TEST provoke: %s calls %s at %s (%.0f cm)"), *GetNameSafe(From), *Function.ToString(), *GetNameSafe(*It),
+					FVector::Dist(From->GetActorLocation(), It->GetActorLocation()));
+				ProvokeHandle.Reset();
+				return false;
+			}
+			return true;
+		}));
+	}
+	static FAutoConsoleCommand CmdProvoke(TEXT("gota.Iron.Provoke"), TEXT("Server: once a Shield is up, its nearest hostile calls Blueprint attack <Function> once [seconds]."),
+		FConsoleCommandWithArgsDelegate::CreateStatic(&Provoke));
+
 	static FAutoConsoleCommand CmdBarrage(TEXT("gota.Iron.Barrage"), TEXT("Server: once a Perimeter is up, its nearest hostile fires <count> projectiles [interval] [seconds]."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&Barrage));
 

@@ -87,6 +87,8 @@ public:
 	FString DescribeState() const;
 	/** Slot of the most recent cast seen on this peer (HUD callouts). */
 	int32 GetLastCastSlot() const { return LastCastSlot; }
+	/** Owner's HUD: the Living Arsenal form the server would make on the next press (None: it would be refused). */
+	EGOTAArsenalForm GetArsenalPreview() const { return ArsenalPreview; }
 
 	/** Server: outgoing ability damage scale from own status (Dread weakens). */
 	float GetOutgoingDamageScale() const;
@@ -131,9 +133,9 @@ protected:
 	UFUNCTION(Client, Reliable)
 	void Client_Denied(uint8 Slot, EGOTAAbilityDenied Reason);
 
-	/** bGuardForm: the defense form of an ability with two forms (Thousand Blades' Perimeter). */
+	/** Form: 0 the ability's own presentation, 1 a guard form (Perimeter, Shield), 2 Living Arsenal's Striker, 3 its Spear. */
 	UFUNCTION(NetMulticast, Reliable)
-	void Multicast_BeginCast(uint8 Slot, bool bGuardForm);
+	void Multicast_BeginCast(uint8 Slot, uint8 Form);
 
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_Impact(uint8 Slot, FVector_NetQuantize Location, AActor* Target, uint8 HitIndex);
@@ -160,13 +162,20 @@ protected:
 	void LoadAbilitySet();
 	void TryBindLocalInput();
 	void ApplyMovementStatusLocally();
-	void PlayCastPresentation(int32 Slot, bool bGuardForm = false);
+	void PlayCastPresentation(int32 Slot, uint8 Form = 0);
 	/** Server: the caster's guard is up right now (the Blueprint's own block state; nothing is sent by the client). */
 	bool IsGuarding() const;
 	/** Server: Thousand Blades' attack target: in the cone and range, in sight, an exposed (Vulnerable) one first. */
 	APawn* PickIronBladesTarget(const FGOTAAbilityDef& Def) const;
 	/** Server: one Thousand Blades projectile (HitIndex of CastFragments). */
 	void FireIronBlade(const FGOTAAbilityDef& Def, int32 HitIndex);
+	/**
+	 * Server: the Living Arsenal form a press would make now, its target, and why it would be refused (None if it would
+	 * not). bNear is the hysteresis memory (the last distance form). Positions and block state are the server's own.
+	 */
+	EGOTAArsenalForm EvaluateArsenal(const FGOTAAbilityDef& Def, bool bNear, APawn*& OutTarget, EGOTAAbilityDenied& OutDenied) const;
+	/** Server: Living Arsenal's Spear line and Striker arc for this cast's form. */
+	void ResolveArsenal(const FGOTAAbilityDef& Def, int32 HitIndex);
 	void PlayImpactPresentation(int32 Slot, const FVector& Location, AActor* Target);
 
 	// Effect helpers (server)
@@ -223,6 +232,15 @@ protected:
 	bool bGuardCast = false;
 	/** Iron fragments this cast spent (Thousand Blades: projectiles to fire, or perimeter charges). */
 	int32 CastFragments = 0;
+	/** Living Arsenal: the form this cast makes; the next-form preview (server, with hysteresis; replicated to the owner). */
+	EGOTAArsenalForm CastForm = EGOTAArsenalForm::None;
+	UPROPERTY(Replicated)
+	EGOTAArsenalForm ArsenalPreview = EGOTAArsenalForm::None;
+	bool bArsenalNear = true;
+	EGOTAArsenalForm LastLoggedPreview = EGOTAArsenalForm::None;
+	/** This cast's spacing between hits and its recovery (a form may differ from the ability's own). */
+	float CastHitInterval = 0.15f;
+	float CastRecovery = 0.5f;
 	/** Thousand Blades: the last aim, kept if the target is lost mid-volley. */
 	FVector BladeAim = FVector::ForwardVector;
 	FVector ChargeStart = FVector::ZeroVector;

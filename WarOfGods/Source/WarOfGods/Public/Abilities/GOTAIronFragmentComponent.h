@@ -49,7 +49,8 @@ public:
 	/** Server: add (or reuse) on Pawn when Set gives fragments; removes nothing otherwise. */
 	static UGOTAIronFragmentComponent* ApplyForSet(APawn* Pawn, const UGOTAAbilitySet* Set);
 	/** Server: Defender (any fighter) succeeded at Kind against Attacker. Does nothing unless Defender has fragments. */
-	static void NoteDefense(AActor* Defender, EGOTAIronDefense Kind, AActor* Attacker);
+	/** BlockedAmount: the blocked hit's real damage as the Blueprint reported it (-1 if unknown); the Shield reflects half. */
+	static void NoteDefense(AActor* Defender, EGOTAIronDefense Kind, AActor* Attacker, float BlockedAmount = -1.f);
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void BeginPlay() override;
@@ -75,6 +76,14 @@ public:
 	static float PerimeterRadiusFor(const APawn* Pawn);
 	/** Server: a hostile delivery projectile reached Victim's ring. Spends a charge and returns true, or false if no ring. */
 	static bool TryIntercept(APawn* Victim, FName Label);
+	/**
+	 * Server, Living Arsenal's Shield: for Duration, each plain block of a hostile's Blueprint melee attack returns Fraction
+	 * of its real damage to the attacker (at most once per attacker every ReflectGap). Never reflected: parries,
+	 * abilities, projectiles and any other C++ hit, friendly or self hits, and reflected damage itself.
+	 */
+	void StartReflect(float Duration, float Fraction);
+	bool IsReflecting() const { return ReflectUntil > 0.0; }
+	float ReflectGap = 0.5f;
 
 	// Tunables (provisional, author-approved defaults 2026-11-28)
 	float BlockThreatMinimum = 5.f;
@@ -122,6 +131,21 @@ protected:
 
 	double PerimeterEndsAt = 0.0;
 	int32 LastLoggedPerimeter = 0;
+
+	// Living Arsenal's Shield reflection (server). Reflected damage is applied on the next tick, never inside the
+	// attacker's own TakeDamage call.
+	double ReflectUntil = 0.0;
+	float ReflectFraction = 0.f;
+	TMap<TWeakObjectPtr<AActor>, double> LastReflected;
+	struct FPendingReflect
+	{
+		TWeakObjectPtr<APawn> Attacker;
+		float Blocked = 0.f;
+	};
+	TArray<FPendingReflect> PendingReflect;
+	void EndReflect(const TCHAR* Why);
+	/** The owner's HUD: the Living Arsenal form preview last logged (tests). */
+	uint8 LastShownArsenal = 255;
 
 	// Server bookkeeping
 	double LastSpentAt = -100.0;

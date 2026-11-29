@@ -47,7 +47,8 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "BossColdMP": ("Drakon", "boss_cold_mp_client.txt"), "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_client.txt"),
              "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
              "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt"),
-             "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt")}
+             "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt"),
+             "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -369,7 +370,7 @@ CASES = {
         ("Duel rules: refusal, volley, cooldown, exposed first, no target, perimeter keeps block and parry, intercepts, expiry, defeat",
          "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_blades_rules.txt",
          [(r"ThousandBlades denied \(Fragments\)", 1),
-          (r"(?s)denied \(Fragments\).*?IRON DUMP BP_Player\S+ fragments=1/6.*?orbit drawn=1 blocked=0 ring drawn=0.*?cd=\[ThousandBlades:0\.0\]", True),
+          (r"(?s)denied \(Fragments\).*?IRON DUMP BP_Player\S+ fragments=1/6.*?orbit drawn=1 blocked=0 ring drawn=0.*?cd=\[ThousandBlades:0\.0[\] ]", True),
           (r"spent 4 \(Volley\) -> 0/6", 1),
           (r"ThousandBlades \(IronBlades\) cast 0\.20s target=BP_Enemy\S+ momentum-0 fragments=4 cooldown 6\.0s", 1),
           (r"PROJECTILE ThousandBlades hit BP_Enemy\S+ after \d+ \(landed=1\)", 6),
@@ -406,6 +407,46 @@ CASES = {
         ("another hero: no Thousand Blades, no iron", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_blades_rules.txt",
          [(r"ThousandBlades", False), (r"IRON PERIMETER", False), (r"IRON DUMP 0 fighter\(s\) with fragments", True)]),
     ],
+    # Ayla Checkpoint 3.3 (2026-11-28): Living Arsenal. The server picks Shield (guarding), else Striker / Spear by distance.
+    "AylaArsenal": [
+        ("Duel rules: refusals, spear, cooldown, hysteresis at 3 m, striker, spear pierces an exposed guard, shield keeps block and parry, reflection, expiry, defeat",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_arsenal_rules.txt",
+         [(r"LivingArsenal denied \(OutOfRange\)", 1), (r"LivingArsenal denied \(Fragments\)", 1), (r"LivingArsenal denied \(Cooldown\)", 1),
+          (r"(?s)denied \(OutOfRange\).*?fragments=6/6.*?cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0\]", True),
+          (r"(?s)denied \(Fragments\).*?fragments=2/6", True),
+          (r"LivingArsenal \(IronArsenal\) cast 0\.35s target=BP_Enemy\S+ momentum-0 form=Spear dist=450 fragments=3 cooldown 5\.0s", 3),
+          (r"spent 3 \(Spear\) -> 3/6", True),
+          # hysteresis: from Spear, 3.2 m stays Spear; 2.5 m Striker; from Striker, 3.2 m stays Striker; 3.5 m Spear
+          (r"(?s)form=Spear dist=320 .*?form=Striker dist=250 .*?form=Striker dist=320 .*?form=Spear dist=350 ", True),
+          (r"Striker strike 3/3 hit 1", 2), (r"LivingArsenal hit BP_Enemy\S+ for 7\.0 \(landed=1\)", 6),
+          (r"Spear reaches BP_Enemy\S+ at 450 \(landed=0\)", 1), (r"Spear hits BP_Enemy\S+ at 450 \(landed=1, exposed: block pierced\)", 1),
+          (r"LivingArsenal \(IronArsenal, guard form Shield\) cast 0\.10s fragments=2 cooldown 5\.0s", 3), (r"status Fortified 4\.0s x0\.25", 3),
+          (r"(?s)STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=1 react=0 atk=0 montage=Montage_Shield_Block\S+ dist=\d+\s.*?guard form Shield\) cast"
+           r".*?STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=1 react=0 atk=0.*?STATE s0 \S+ hp=\S+ mom=\S+ inv=0 blk=1 parryWin=0 react=0 atk=0 montage=Montage_Shield_Block", True),
+          # the real damage, reported by BPC_DamageSystem: the champion's slash is 10, so 50% is 5.0 (each of two plain blocks)
+          (r"IRON SHIELD BP_Player\S+ reflects 5\.0 of 10\.0 blocked to BP_Enemy\S+ \(landed=1\)", 2), (r"IRON SHIELD \S+ reflects", 2),
+          (r"(?s)IRON SHIELD \S+ up: reflects 50% of each blocked melee hit for 4\.0s.*?reflects 5\.0 of 10\.0.*?reflects 5\.0 of 10\.0.*?IRON SHIELD \S+ down \(expired\)", True),
+          # under the Shield, never reflected: a parry, and a blocked C++ hit (8 damage)
+          (r"(?s)IRON SHIELD \S+ down \(expired\).*?guard form Shield\) cast.*?\+2 \(parry from BP_Enemy\S+\).*?IRON TEST hit BP_Player\S+ with 8\.0", True),
+          (r"(?s)IRON SHIELD \S+ down \(defeated\).*?reset \(defeated\) -> 0/6", True),
+          (r"ARSENAL PREVIEW BP_Player\S+ \[server\] SPEAR", True), (r"ARSENAL PREVIEW BP_Player\S+ \[server\] STRIKER", True),
+          (r"ARSENAL PREVIEW BP_Player\S+ \[server\] SHIELD", True), (r"ARSENAL PREVIEW BP_Player\S+ \[server\] -", True),
+          (r"blocked=[1-9]", False), (r"LivingArsenal cancelled", False)]),
+        ("Horde: an offensive form at the nearest enemy, then a guarded shield", "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry?Hero=Ayla?DevHeroes=1",
+         "ayla_arsenal_horde.txt",
+         [(r"LivingArsenal \(IronArsenal\) cast \S+ target=BP_Enemy\S+ momentum-0 form=(Striker|Spear) dist=\d+ fragments=3 cooldown 5\.0s", 1),
+          (r"LivingArsenal \(IronArsenal, guard form Shield\) cast 0\.10s fragments=2 cooldown 5\.0s", 1),
+          (r"IRON SHIELD BP_Player\S+ up", 1), (r"IRON SHIELD BP_Player\S+ down \(expired\)", 1),
+          (r"ARSENAL PREVIEW BP_Player\S+ \[server\] (STRIKER|SPEAR)", True), (r"blocked=[1-9]", False)]),
+        ("Story: no target in reach is refused with nothing spent; a guarded press makes the shield", "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story?Hero=Ayla?DevHeroes=1",
+         "ayla_arsenal_story.txt",
+         [(r"LivingArsenal denied \((NoTarget|OutOfRange)\)", 1), (r"(?s)denied \((NoTarget|OutOfRange)\).*?fragments=4/6", True),
+          (r"LivingArsenal \(IronArsenal, guard form Shield\) cast 0\.10s fragments=2 cooldown 5\.0s", 1),
+          (r"IRON SHIELD BP_Player\S+ down \(expired\)", 1), (r"blocked=[1-9]", False)]),
+        ("another hero: no Living Arsenal, no reflection", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_arsenal_rules.txt",
+         [(r"LivingArsenal", False), (r"IRON SHIELD", False), (r"ARSENAL PREVIEW", False)]),
+    ],
+    "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
     "AylaIronMP": [],  # multiplayer only: the server pays a remote Ayla's blocks; she sees her own count
     "BossColdMP": [],  # multiplayer only: a cold-loaded first boulder at a remote defender, who sees its warning and dodges it
@@ -590,6 +631,20 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
+    "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_host.txt",
+                      [(r"LivingArsenal \(IronArsenal\) cast 0\.35s target=BP_Player\S+ momentum-0 form=Spear dist=4\d\d fragments=3 cooldown 5\.0s", 1),
+                       (r"LivingArsenal \(IronArsenal\) cast 0\.15s target=BP_Player\S+ momentum-0 form=Striker dist=\d+ fragments=3 cooldown 5\.0s", 1),
+                       (r"LivingArsenal \(IronArsenal, guard form Shield\) cast 0\.10s fragments=2 cooldown 5\.0s", 2),  # the host's, then the remote's
+                       (r"IRON TEST provoke: \S+ calls MeleeAttack", 1),
+                       # the host's combo hit is 20: 50% is 10.0; the host's own Shield never reflects that reflection back
+                       (r"IRON SHIELD BP_Player\S+ reflects 10\.0 of 20\.0 blocked to BP_Player\S+ \(landed=1\)", (1, 2)),
+                       (r"(?s)guard form Shield\) cast.*?guard form Shield\) cast.*?IRON TEST provoke: \S+ calls MeleeAttack", True),
+                       # the reflection lands while the host's own Shield is still up (the first Shield raised is the host's)
+                       (r"(?s)IRON SHIELD (\S+) up:.*?IRON SHIELD \S+ up:.*?reflects 10\.0 of 20\.0 blocked to \1 .*?IRON SHIELD \1 down", True),
+                       (r"reflects [\d.]+ of (?!20\.0)", False), (r"blocked=[1-9]", False)],
+                      [(r"ARSENAL PREVIEW BP_Player\S+ \[client\] SPEAR", True), (r"ARSENAL PREVIEW BP_Player\S+ \[client\] STRIKER", True),
+                       (r"ARSENAL PREVIEW BP_Player\S+ \[client\] SHIELD", True),
+                       (r"LivingArsenal guard form shown \(remote\)", 2), (r"blocked=[1-9]", False)]),  # the host's Shield, then its own echoed
     "AylaBladesMP": ("Ayla", "ayla_blades_mp_host.txt",
                      [(r"ThousandBlades \(IronBlades\) cast 0\.20s target=BP_Player\S+ momentum-0 fragments=6", True),  # the host at the remote
                       (r"PROJECTILE ThousandBlades hit BP_Player\S+ after \d+ \(landed=1\)", (6, 12)),

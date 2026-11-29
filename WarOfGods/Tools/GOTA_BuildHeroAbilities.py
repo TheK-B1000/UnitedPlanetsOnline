@@ -212,6 +212,26 @@ HEROES = {
              impact_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/p_Countess_BladeSiphon_HitFX",
              guard_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/P_Countess_BladeSiphon_RingFX", fx_scale=0.6, kick=0.2,
              ai=dict(priority=1.0, min=200, max=1100)),
+        # Checkpoint 3.3. Card: "Shape metal weapons and defenses." The server picks the form: guarding -> Shield
+        # (2 fragments: Fortified 0.25 for 4 s, and each plain block of a hostile Blueprint melee hit reflects 50% of its real
+        # damage, reported by BPC_DamageSystem before the block cancels it, at most once per attacker per 0.5 s; never parries,
+        # abilities, projectiles or reflections). Otherwise by the target's distance, hysteresis 30 cm at 3 m:
+        # Striker within 3 m (3 fragments, three strikes 0.2 s apart, 7 each, 110 deg, the last staggers), Spear at
+        # 3-6 m (3 fragments, a 600 x 60 cm line, 18, knockback 400, pierces an exposed target's block). No valid target:
+        # refused, nothing spent, no cooldown. Cooldown 5 s shared. Provisional numbers; FX are TEMPORARY stand-ins.
+        dict(id="LivingArsenal", name="Living Arsenal", short="Living Arsenal", kind=K.IRON_ARSENAL,
+             desc="Shape metal weapons and defenses: a striker up close, a spear at range, a shield while guarding.",
+             damage=0, cooldown=5, cast=0.15, recovery=0.4, range=600, hit_response="Stagger", fragments_min=2,
+             form_switch=300, form_hysteresis=30,
+             near=dict(damage=7, cast=0.15, recovery=0.4, range=300, arc=110, hits=3, interval=0.2, fragments=3, early_response="None",
+                       anim="/Game/Characters/Ayla/Animations/InPlace/AS_Ayla_Triple_Combo_Attack_InPlace", rate=1.3),
+             far=dict(damage=18, cast=0.35, recovery=0.45, range=600, width=60, hits=1, knockback=400, fragments=3,
+                      anim="/Game/Characters/Ayla/Animations/AS_Ayla_Grip_and_Throw_Down", rate=1.4),
+             guard_cast=0.1, guard_recovery=0.1, guard_duration=4, guard_fragments=2,
+             guard_status=ST.FORTIFIED, guard_status_magnitude=0.25, guard_reflect=0.5,
+             impact_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/p_Countess_BladeSiphon_HitFX",
+             guard_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/P_Countess_BladeSiphon_RingFX", fx_scale=0.8, kick=0.5,
+             ai=dict(priority=1.1, min=0, max=600)),
     ]),
 }
 
@@ -339,6 +359,35 @@ def build_set(hero, cfg):
         d.set_editor_property("guard_shield_per_fragment", float(a.get("guard_shield", 0)))
         if a.get("hit_response"):
             d.set_editor_property("hit_response", a["hit_response"])
+        d.set_editor_property("guard_recovery_time", float(a.get("guard_recovery", 0)))
+        d.set_editor_property("guard_fragment_cost", int(a.get("guard_fragments", 0)))
+        d.set_editor_property("guard_status", a.get("guard_status", ST.NONE))
+        d.set_editor_property("guard_status_magnitude", float(a.get("guard_status_magnitude", 0)))
+        d.set_editor_property("guard_reflect_fraction", float(a.get("guard_reflect", 0)))
+        d.set_editor_property("form_switch_distance", float(a.get("form_switch", 300)))
+        d.set_editor_property("form_hysteresis", float(a.get("form_hysteresis", 30)))
+        for key, prop in (("near", "near_form"), ("far", "far_form")):
+            fd = a.get(key)
+            if not fd:
+                continue
+            form = unreal.GOTAAbilityForm()
+            form.set_editor_property("damage", float(fd.get("damage", 0)))
+            form.set_editor_property("cast_time", float(fd["cast"]))
+            form.set_editor_property("recovery_time", float(fd["recovery"]))
+            form.set_editor_property("range", float(fd.get("range", 300)))
+            form.set_editor_property("width", float(fd.get("width", 0)))
+            form.set_editor_property("arc_degrees", float(fd.get("arc", 110)))
+            form.set_editor_property("hit_count", int(fd.get("hits", 1)))
+            form.set_editor_property("hit_interval", float(fd.get("interval", 0.2)))
+            form.set_editor_property("magnitude", float(fd.get("knockback", 0)))
+            form.set_editor_property("fragment_cost", int(fd.get("fragments", 0)))
+            form.set_editor_property("early_hit_response", fd.get("early_response", "None"))
+            form.set_editor_property("anim_play_rate", float(fd.get("rate", 1.0)))
+            fanim = find_asset(fd.get("anim"), "anim")
+            if fanim:
+                form.set_editor_property("animation", fanim)
+            d.set_editor_property(prop, form)
+            P("   ", a["id"], key, "anim=%s" % bool(fanim))
         for key, prop, cls in (("cast_fx", "cast_fx", "fx"), ("impact_fx", "impact_fx", "fx"), ("cast_sfx", "cast_sound", "sound"), ("impact_sfx", "impact_sound", "sound"),
                                ("projectile_fx", "projectile_fx", "fx"), ("guard_fx", "guard_fx", "fx")):
             asset = find_asset(a.get(key), cls)
