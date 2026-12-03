@@ -65,6 +65,9 @@ public:
 	void DebugSet(int32 Count);
 	/** Server, tests: pause or resume passive regeneration (resuming restarts its clock). */
 	void DebugRegen(bool bOn);
+	/** Server, Cybernetic Overdrive: regeneration speed (2 = twice as fast; 0 = none, Burnout; 1 = normal). */
+	void SetRegenScale(float Scale, const TCHAR* Why);
+	float GetRegenScale() const { return RegenScale; }
 	FString DescribeState() const;
 	/** This peer's drawing: orbit and ring pieces actually drawable (visible and not hidden in game). */
 	FString DescribePresentation() const;
@@ -150,6 +153,7 @@ protected:
 	// Server bookkeeping
 	double LastSpentAt = -100.0;
 	double NextRegenAt = 0.0;
+	float RegenScale = 1.f;
 	bool bWasLive = false;
 	bool bWasDefeated = false;
 	TMap<TWeakObjectPtr<AActor>, double> LastRewardFrom;

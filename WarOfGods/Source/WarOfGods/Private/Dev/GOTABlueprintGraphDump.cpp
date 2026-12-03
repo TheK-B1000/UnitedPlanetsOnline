@@ -28,8 +28,20 @@ namespace GOTAGraphDump
 		return Pin && Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
 	}
 
-	/** Data inputs of Node: a literal default, or the node it comes from. */
-	static FString Inputs(const UEdGraphNode* Node)
+	static bool IsPure(const UEdGraphNode* Node)
+	{
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			if (IsExec(Pin))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Data inputs of Node: a literal default, or the node it comes from (a pure node, such as OR, with its own inputs). */
+	static FString Inputs(const UEdGraphNode* Node, int32 Depth = 0)
 	{
 		FString Out;
 		for (const UEdGraphPin* Pin : Node->Pins)
@@ -42,7 +54,16 @@ namespace GOTAGraphDump
 			if (Pin->LinkedTo.Num() > 0 && Pin->LinkedTo[0])
 			{
 				const UEdGraphPin* From = Pin->LinkedTo[0];
-				Value = FString::Printf(TEXT("<%s.%s>"), *Title(From->GetOwningNode()), *From->PinName.ToString());
+				const UEdGraphNode* Source = From->GetOwningNode();
+				Value = FString::Printf(TEXT("<%s.%s>"), *Title(Source), *From->PinName.ToString());
+				if (Source && Depth < 3 && IsPure(Source))
+				{
+					const FString Nested = Inputs(Source, Depth + 1);
+					if (!Nested.IsEmpty())
+					{
+						Value += FString::Printf(TEXT("{%s }"), *Nested);
+					}
+				}
 			}
 			else if (Pin->DefaultObject)
 			{

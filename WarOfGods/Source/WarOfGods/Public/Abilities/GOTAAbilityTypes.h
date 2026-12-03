@@ -43,7 +43,14 @@ enum class EGOTAAbilityKind : uint8
 	 * distance: NearForm (Striker, an arc combo) up to FormSwitchDistance, FarForm (Spear, a line thrust that pierces an
 	 * exposed target's block) up to FarForm.Range, with FormHysteresis at the boundary. No valid target: refused.
 	 */
-	IronArsenal
+	IronArsenal,
+	/**
+	 * Ayla's Cybernetic Overdrive: a self power-up cast while moving (nothing rooted, no body clip). It costs
+	 * HealthCostFraction of her current health (never below 1), taken through her own damage system as a final cost. For
+	 * StatusDuration: Status and BonusStatus on herself and fragment regeneration x FragmentRegenScale. Then Burnout for
+	 * BurnoutDuration: BurnoutStatus and BurnoutBonusStatus, no fragment regeneration. Cooldown counts from Burnout's end.
+	 */
+	Overdrive
 };
 
 /** Living Arsenal's form (what the server would make now, and what a cast made). */
@@ -219,6 +226,18 @@ struct WAROFGODS_API FGOTAAbilityDef
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") FGOTAAbilityForm FarForm;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float FormSwitchDistance = 300.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Iron") float FormHysteresis = 30.f;
+
+	// --- Ayla, Checkpoint 3: Cybernetic Overdrive (Overdrive; 0 = unused) ---
+	/** Fraction of her current health (shield excluded) paid when it resolves; never takes her below 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float HealthCostFraction = 0.f;
+	/** Fragment regeneration speed while it lasts (2 = twice as fast). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float FragmentRegenScale = 1.f;
+	/** After it ends: these statuses for BurnoutDuration, and no fragment regeneration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float BurnoutDuration = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") EGOTAStatus BurnoutStatus = EGOTAStatus::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float BurnoutMagnitude = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") EGOTAStatus BurnoutBonusStatus = EGOTAStatus::None;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float BurnoutBonusMagnitude = 0.f;
 
 	// --- presentation ---
 	/** Hero-specific animation played on the visible body (Paragon sequence). */

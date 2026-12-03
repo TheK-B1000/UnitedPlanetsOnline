@@ -1,0 +1,14 @@
+# Remote side of ayla_overdrive_mp_host: Cybernetic Overdrive through its own input while walking away; its HUD shows
+# Hasted and Empowered, then Burnout's Slowed and Vulnerable.
+wait 18
+gota.Test.Body
+wait 6
+gota.Net.Hold away 1.5
+wait 0.5
+gota.Net.Ability -1 2
+wait 3
+gota.Iron.Dump
+wait 10
+gota.Net.Ability -1 2
+wait 30
+quit

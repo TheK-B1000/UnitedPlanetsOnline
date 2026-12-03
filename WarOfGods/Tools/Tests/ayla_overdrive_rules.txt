@@ -1,0 +1,95 @@
+# Ayla Checkpoint 3.4 (2026-12-03): Cybernetic Overdrive and Burnout in Duel against the AI champion (frozen).
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Iron.Regen off
+# 1. cast while walking away: not rooted (distance keeps growing), never Attacking; 15% of 130 = 19.5; Hasted 0.25 and
+#    Empowered 0.20; the champion earns no momentum from her cost
+gota.Ability.Place 300 1
+wait 0.5
+gota.Duel.State 1
+gota.Net.Hold away 1.2
+wait 0.4
+gota.Duel.State 0
+gota.Ability.Use 0 2
+wait 0.1
+gota.Duel.State 0
+wait 0.3
+gota.Duel.State 0
+gota.Duel.State 1
+gota.Ability.Dump
+# 2. pressed again while it runs: refused
+gota.Ability.Use 0 2
+wait 0.2
+# 3. +20% ability damage: the Spear at 4.5 m deals 21.6 (18 x 1.2)
+gota.Iron.Set 6
+gota.Ability.Place 450 1
+wait 0.3
+gota.Ability.Use 0 1
+wait 0.6
+# 4. fragments twice as fast: 3 s after the Spear's spend, +1 every 1 s
+gota.Iron.Regen on
+wait 2.5
+gota.Ability.Dump
+wait 2.3
+# 5. Burnout: Slowed 0.30 and Vulnerable 0.10 (the champion's slash 10 -> 11), no regeneration; it resumes 2 s after
+gota.Iron.Set 2
+gota.Ability.Dump
+gota.Ability.Place 160 1
+wait 0.3
+gota.Net.EnemyAttack ShortRangeAttack 0
+wait 1.2
+gota.Iron.Dump
+wait 1.5
+gota.Iron.Dump
+# 6. its cooldown starts when Burnout ends (20 s): pressed now, refused
+gota.Ability.Use 0 2
+gota.Ability.Dump
+wait 2.6
+gota.Iron.Dump
+# 7. a shield is not hers: with Shielded 30 the cost is 15% of her own health and the shield keeps all 30
+#    and cast while blocking: her cost is not a hit, so no hit reaction stops the block montage (blk stays 1)
+gota.Ability.ResetCooldowns
+gota.Ability.Status 0 Shielded 8 30
+wait 0.3
+gota.Net.LocalCall StartBlock
+wait 0.15
+gota.Duel.State 0
+gota.Ability.Use 0 2
+wait 0.3
+gota.Duel.State 0
+wait 0.2
+gota.Ability.Dump
+# 8. a reset while it runs clears it and its statuses (no Burnout follows)
+gota.Ability.ResetCooldowns
+wait 0.3
+gota.Ability.Dump
+wait 7
+# 9. she cannot be damaged (Veiled): the cost waits, and is taken when Veiled ends
+gota.Ability.ResetCooldowns
+gota.Ability.Status 0 Veiled 1 0
+wait 0.1
+gota.Ability.Use 0 2
+wait 1.5
+gota.Ability.Dump
+# 10. never fatal: at 1 health the cost is waived
+gota.Ability.ResetCooldowns
+gota.Test.Heal 0 999
+wait 0.2
+gota.Net.Hurt 0 129
+wait 0.3
+gota.Duel.State 0
+gota.Ability.Use 0 2
+wait 0.5
+gota.Duel.State 0
+# 11. defeat during Overdrive clears it
+gota.Ability.ResetCooldowns
+gota.Test.Heal 0 999
+wait 0.2
+gota.Ability.Use 0 2
+wait 1
+gota.Net.Hurt 0 999
+wait 1
+gota.Iron.Dump
+wait 2
+quit

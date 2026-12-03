@@ -1,0 +1,14 @@
+# Ayla Checkpoint 3.4 (2026-12-03): Cybernetic Overdrive in Story through the local input path (no target needed):
+# cost, statuses, then Burnout and its end; pressed again after Burnout, refused by its cooldown.
+r.MotionBlurQuality 0
+wait 15
+gota.Iron.Set 0
+wait 0.3
+gota.Net.Ability -1 2
+wait 4
+gota.Iron.Dump
+wait 6
+gota.Net.Ability -1 2
+wait 0.5
+gota.Iron.Dump
+quit

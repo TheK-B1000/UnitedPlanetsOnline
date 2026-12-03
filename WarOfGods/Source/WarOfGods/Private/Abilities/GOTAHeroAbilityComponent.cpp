@@ -323,7 +323,26 @@ FString UGOTAHeroAbilityComponent::DescribeState() const
 	{
 		S += FString::Printf(TEXT(" gas=[%s] walkx=%.2f"), *ASC->DescribeStatusEffects(), ASC->GetMoveSpeedMultiplier());
 	}
+	const FString Overdrive = DescribeOverdrive();
+	if (!Overdrive.IsEmpty())
+	{
+		S += TEXT(" ") + Overdrive;
+	}
 	return S;
+}
+
+FString UGOTAHeroAbilityComponent::DescribeOverdrive() const
+{
+	const double Now = ServerNow();
+	if (OverdriveEnd > 0.0)
+	{
+		return FString::Printf(TEXT("overdrive=%.1f"), FMath::Max(0.0, OverdriveEnd - Now));
+	}
+	if (BurnoutEnd > 0.0)
+	{
+		return FString::Printf(TEXT("burnout=%.1f"), FMath::Max(0.0, BurnoutEnd - Now));
+	}
+	return FString();
 }
 
 // ============================================================================ input
@@ -461,6 +480,12 @@ EGOTAAbilityDenied UGOTAHeroAbilityComponent::ValidateServer(int32 Slot, APawn*&
 		}
 		break;
 	}
+	case EGOTAAbilityKind::Overdrive:
+		if (OverdriveEnd > 0.0 || BurnoutEnd > 0.0)
+		{
+			return EGOTAAbilityDenied::Cooldown; // its cooldown counts from Burnout's end (a reset cooldown does not skip it)
+		}
+		break; // self: no target
 	case EGOTAAbilityKind::IronArsenal:
 	{
 		// The form, its target and its cost, all from the server's own state. Refused: nothing spent, no cooldown.
@@ -596,8 +621,15 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 		Target = nullptr; // a guard form is on herself
 	}
 
+	bMovingCast = Def->Kind == EGOTAAbilityKind::Overdrive;
+	if (bMovingCast)
+	{
+		Target = nullptr; // on herself
+	}
 	const double Now = ServerNow();
-	const float Cooldown = (bGuardCast && Def->GuardCooldown > 0.f) ? Def->GuardCooldown : Def->Cooldown;
+	// Overdrive's cooldown starts when its Burnout ends: its duration and Burnout come first.
+	const float Cooldown = (bGuardCast && Def->GuardCooldown > 0.f) ? Def->GuardCooldown
+		: bMovingCast ? Def->Cooldown + Def->StatusDuration + Def->BurnoutDuration : Def->Cooldown;
 	CooldownEnd[Slot] = static_cast<float>(Now + Cooldown);
 	ActiveSlot = Slot;
 	CastTarget = Target;
@@ -621,6 +653,14 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s (%s, guard form%s) cast %.2fs fragments=%d cooldown %.1fs"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
 			*StaticEnum<EGOTAAbilityKind>()->GetNameStringByValue(static_cast<int64>(Def->Kind)), bArsenal ? TEXT(" Shield") : TEXT(""), Def->GuardCastTime, CastFragments, Cooldown);
 		Multicast_BeginCast(static_cast<uint8>(Slot), 1);
+		return;
+	}
+	if (bMovingCast)
+	{
+		// Usable while moving: no facing, no root, no Attacking/CanMove, no AI pause, no body clip. Not interruptible.
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s (%s) cast %.2fs while moving, cooldown %.1fs (%.1fs after Burnout)"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
+			*StaticEnum<EGOTAAbilityKind>()->GetNameStringByValue(static_cast<int64>(Def->Kind)), CastTime, Cooldown, Def->Cooldown);
+		Multicast_BeginCast(static_cast<uint8>(Slot), 4);
 		return;
 	}
 
@@ -690,6 +730,7 @@ void UGOTAHeroAbilityComponent::TickServer(float DeltaTime)
 	}
 	// Shield, incoming-damage correction for Blueprint hits, Unbreakable refund: one pass over this frame's health loss.
 	TickDefense(Owner);
+	TickOverdrive(Now);
 	const float Health = UGOTACombatantObserver::ReadVitals(Owner).Health;
 	const bool bUnbreakable = IsUnbreakable();
 
@@ -771,7 +812,7 @@ void UGOTAHeroAbilityComponent::TickServer(float DeltaTime)
 	}
 
 	// Interrupt: hit during the wind-up (before the first resolve).
-	if (Def->bInterruptible && !bGuardCast && NextHitIndex == 0 && Now < CastResolveTime && !bUnbreakable && !GOTAGAS::HasTag(Owner, GOTATags::Immunity_Interrupt)
+	if (Def->bInterruptible && !bGuardCast && !bMovingCast && NextHitIndex == 0 && Now < CastResolveTime && !bUnbreakable && !GOTAGAS::HasTag(Owner, GOTATags::Immunity_Interrupt)
 		&& Health < HealthAtCastStart - 0.5f)
 	{
 		CancelCastServer(TEXT("interrupted"));
@@ -901,9 +942,12 @@ void UGOTAHeroAbilityComponent::TickDefense(APawn* Owner)
 	// 2. This frame's health loss through every defence, in order: incoming multiplier (Blueprint hits only; C++ damage
 	// arrived already scaled), shield, Unbreakable refund.
 	const float HealthNow = UGOTACombatantObserver::ReadVitals(Owner).Health;
-	if (bAlive && DefenseTrackedHealth >= 0.f && HealthNow < DefenseTrackedHealth - 0.01f)
+	// Overdrive's health cost is a price, not damage: no shield, Fortified or Unbreakable takes any of it.
+	const float CostPart = (bAlive && DefenseTrackedHealth >= 0.f) ? FMath::Clamp(DefenseTrackedHealth - HealthNow, 0.f, PendingCostLoss) : 0.f;
+	PendingCostLoss = 0.f;
+	if (bAlive && DefenseTrackedHealth >= 0.f && HealthNow < DefenseTrackedHealth - CostPart - 0.01f)
 	{
-		const float Loss = DefenseTrackedHealth - HealthNow;
+		const float Loss = DefenseTrackedHealth - CostPart - HealthNow;
 		const float Prescaled = FMath::Min(Loss, PendingScaledLoss);
 		const float BlueprintLoss = Loss - Prescaled;
 		float Refund = 0.f;
@@ -1154,6 +1198,10 @@ void UGOTAHeroAbilityComponent::ResolveServer(int32 Slot, int32 HitIndex)
 		ResolveArsenal(*Def, HitIndex);
 		return;
 	}
+	case EGOTAAbilityKind::Overdrive:
+		StartOverdrive(*Def, Slot);
+		FxLoc = Owner->GetActorLocation();
+		break;
 	case EGOTAAbilityKind::Charge:
 	{
 		FVector Dir = Owner->GetActorForwardVector();
@@ -1319,11 +1367,150 @@ void UGOTAHeroAbilityComponent::ResolveArsenal(const FGOTAAbilityDef& Def, int32
 	Multicast_Impact(static_cast<uint8>(ActiveSlot), FxLoc, Hit.Num() > 0 ? Hit[0] : nullptr, static_cast<uint8>(HitIndex));
 }
 
+// ============================================================================ server: Cybernetic Overdrive
+
+void UGOTAHeroAbilityComponent::StartOverdrive(const FGOTAAbilityDef& Def, int32 Slot)
+{
+	APawn* Owner = Cast<APawn>(GetOwner());
+	if (!Owner)
+	{
+		return;
+	}
+	const double Now = ServerNow();
+	OverdriveSlot = Slot;
+	OverdriveEnd = Now + Def.StatusDuration;
+	BurnoutEnd = -1.0;
+	// The price is a fraction of her own health as it is now; an active shield is over-health, not hers.
+	const float Health = UGOTACombatantObserver::ReadVitals(Owner).Health;
+	const float Own = Health - (bShieldActive ? ShieldPool : 0.f);
+	PendingHealthCost = FMath::Max(0.f, Own * Def.HealthCostFraction);
+	ApplyDefStatus(Owner, Def, Owner); // the existing statuses: Hasted and Empowered
+	SetIronRegenScale(Def.FragmentRegenScale, TEXT("overdrive"));
+	UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s up for %.1fs: %s x%.2f, %s x%.2f, fragment regeneration x%.1f; cost %.1f (%.0f%% of %.1f)"), *GetNameSafe(Owner),
+		Def.StatusDuration, *StaticEnum<EGOTAStatus>()->GetNameStringByValue(static_cast<int64>(Def.Status)), Def.Magnitude,
+		*StaticEnum<EGOTAStatus>()->GetNameStringByValue(static_cast<int64>(Def.BonusStatus)), Def.BonusMagnitude, Def.FragmentRegenScale,
+		PendingHealthCost, Def.HealthCostFraction * 100.f, Own);
+	if (!TryPayHealthCost())
+	{
+		UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s cost waits: she cannot be damaged right now"), *GetNameSafe(Owner));
+	}
+}
+
+bool UGOTAHeroAbilityComponent::TryPayHealthCost()
+{
+	APawn* Owner = Cast<APawn>(GetOwner());
+	UActorComponent* DS = UGOTACombatantObserver::FindDamageSystem(Owner);
+	if (!Owner || PendingHealthCost <= 0.f)
+	{
+		return true;
+	}
+	if (!DS || FGOTABlueprintCombat::GetBool(DS, TEXT("IsInvincible")))
+	{
+		return false; // dodge i-frames or Veiled: taken the moment she can be damaged again
+	}
+	const float Before = UGOTACombatantObserver::ReadVitals(Owner).Health;
+	const float Own = Before - (bShieldActive ? ShieldPool : 0.f);
+	const float Cost = FMath::Min(PendingHealthCost, Own - 1.f); // never fatal: at least 1 health stays
+	if (Cost <= 0.f)
+	{
+		UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s cost waived: at %.1f health"), *GetNameSafe(Owner), Own);
+		PendingHealthCost = 0.f;
+		return true;
+	}
+	// Her own damage system, as a final amount: unblockable, no interrupt, no incoming multiplier. TakeDamage calls On Damage
+	// Response (her hit reaction) when IsInterruptible || ShouldForceInterrupt; a price is not a hit, so for this one call
+	// IsInterruptible is held false and then restored exactly. Nothing else of the damage system changes.
+	const bool bWasInterruptible = FGOTABlueprintCombat::GetBool(DS, TEXT("IsInterruptible"));
+	FGOTABlueprintCombat::SetBool(DS, TEXT("IsInterruptible"), false);
+	FGOTABlueprintCombat::ApplyDamage(Owner, Owner, Cost, false, false, TEXT("None"), false, false);
+	FGOTABlueprintCombat::SetBool(DS, TEXT("IsInterruptible"), bWasInterruptible);
+	const float Took = FMath::Max(0.f, Before - UGOTACombatantObserver::ReadVitals(Owner).Health);
+	if (Took <= 0.f)
+	{
+		return false;
+	}
+	PendingScaledLoss = FMath::Max(0.f, PendingScaledLoss - Took); // not a C++ hit for the defence pass either
+	PendingCostLoss += Took;
+	// Not a hit: no cast interrupt, no "hit landed" momentum for anyone, no frozen shatter (the status-tick rule).
+	GOTAGAS::OnStatusDamage.Broadcast(Owner, Took);
+	PendingHealthCost = 0.f;
+	UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s pays %.1f health: %.1f -> %.1f"), *GetNameSafe(Owner), Took, Before, Before - Took);
+	return true;
+}
+
+void UGOTAHeroAbilityComponent::TickOverdrive(double Now)
+{
+	if (OverdriveEnd < 0.0 && BurnoutEnd < 0.0)
+	{
+		return;
+	}
+	const FGOTAAbilityDef* Def = GetAbility(OverdriveSlot);
+	if (!Def || !IsRoundLive() || IsOwnerDead())
+	{
+		EndOverdrive(!Def ? TEXT("ability set changed") : IsOwnerDead() ? TEXT("defeated") : TEXT("round over"));
+		return;
+	}
+	if (PendingHealthCost > 0.f)
+	{
+		TryPayHealthCost();
+	}
+	APawn* Owner = Cast<APawn>(GetOwner());
+	if (OverdriveEnd > 0.0 && Now >= OverdriveEnd)
+	{
+		// Burnout: always follows, for its full length, through the existing statuses.
+		OverdriveEnd = -1.0;
+		BurnoutEnd = Now + Def->BurnoutDuration;
+		if (Def->BurnoutStatus != EGOTAStatus::None)
+		{
+			ApplyStatusTo(Owner, Def->BurnoutStatus, Def->BurnoutDuration, Def->BurnoutMagnitude, Owner);
+		}
+		if (Def->BurnoutBonusStatus != EGOTAStatus::None)
+		{
+			ApplyStatusTo(Owner, Def->BurnoutBonusStatus, Def->BurnoutDuration, Def->BurnoutBonusMagnitude, Owner);
+		}
+		SetIronRegenScale(0.f, TEXT("burnout"));
+		UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s ends: Burnout %.1fs (%s x%.2f, %s x%.2f, no fragment regeneration)"), *GetNameSafe(Owner), Def->BurnoutDuration,
+			*StaticEnum<EGOTAStatus>()->GetNameStringByValue(static_cast<int64>(Def->BurnoutStatus)), Def->BurnoutMagnitude,
+			*StaticEnum<EGOTAStatus>()->GetNameStringByValue(static_cast<int64>(Def->BurnoutBonusStatus)), Def->BurnoutBonusMagnitude);
+	}
+	if (BurnoutEnd > 0.0 && Now >= BurnoutEnd)
+	{
+		BurnoutEnd = -1.0;
+		SetIronRegenScale(1.f, TEXT("burnout over"));
+		UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s Burnout over; cooldown %.1fs left"), *GetNameSafe(Owner), GetCooldownRemaining(OverdriveSlot));
+		OverdriveSlot = INDEX_NONE;
+		PendingHealthCost = 0.f;
+	}
+}
+
+void UGOTAHeroAbilityComponent::EndOverdrive(const TCHAR* Why)
+{
+	if (OverdriveEnd < 0.0 && BurnoutEnd < 0.0)
+	{
+		return;
+	}
+	// Defeat, round end, reset: everything stops, nothing more is applied. Its statuses go with the fighter's others.
+	UE_LOG(LogGOTAAbility, Log, TEXT("OVERDRIVE %s cleared (%s)%s"), *GetNameSafe(GetOwner()), Why, OverdriveEnd > 0.0 ? TEXT(" before Burnout") : TEXT(" during Burnout"));
+	OverdriveEnd = BurnoutEnd = -1.0;
+	OverdriveSlot = INDEX_NONE;
+	PendingHealthCost = 0.f;
+	SetIronRegenScale(1.f, Why);
+}
+
+void UGOTAHeroAbilityComponent::SetIronRegenScale(float Scale, const TCHAR* Why) const
+{
+	if (UGOTAIronFragmentComponent* Iron = GetOwner() ? GetOwner()->FindComponentByClass<UGOTAIronFragmentComponent>() : nullptr)
+	{
+		Iron->SetRegenScale(Scale, Why);
+	}
+}
+
 void UGOTAHeroAbilityComponent::FinishCastServer(int32 Slot)
 {
 	APawn* Owner = Cast<APawn>(GetOwner());
-	const bool bWasGuard = bGuardCast;
+	const bool bWasGuard = bGuardCast || bMovingCast;
 	bGuardCast = false;
+	bMovingCast = false;
 	CastFragments = 0;
 	CastForm = EGOTAArsenalForm::None;
 	if (Owner && bWasGuard)
@@ -1373,6 +1560,7 @@ void UGOTAHeroAbilityComponent::CancelCastServer(const TCHAR* Why)
 void UGOTAHeroAbilityComponent::ResetAbilities(bool bClearCooldowns)
 {
 	CancelCastServer(TEXT("reset"));
+	EndOverdrive(TEXT("reset"));
 	GOTAGAS::ClearDeliveries(GetWorld(), GetOwner()); // projectiles and zones never outlive the round
 	ApplyStatus(EGOTAStatus::None, 0.f, 0.f, nullptr);
 	if (UGOTAAbilitySystemComponent* ASC = UGOTAAbilitySystemComponent::Find(GetOwner()))
@@ -2036,6 +2224,15 @@ void UGOTAHeroAbilityComponent::PlayCastPresentation(int32 Slot, uint8 Form)
 		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s guard form shown (%s)"), *GetNameSafe(Char), *Def->AbilityId.ToString(),
 			GetOwner()->HasAuthority() ? TEXT("server") : TEXT("remote"));
 		SpawnTimedFX(GetWorld(), Def->GuardFX.LoadSynchronous(), Char->GetActorLocation(), Char->GetActorRotation(), Def->FXScale, Def->FXLifetime, Char->GetRootComponent());
+		GOTAGAS::PlayWorldSound(this, Def->CastSound.Get(), Char->GetActorLocation());
+		return;
+	}
+	if (Form == 4)
+	{
+		// A cast while moving (Overdrive): no body clip, which would fight her locomotion; its effect and sound only.
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s moving cast shown (%s)"), *GetNameSafe(Char), *Def->AbilityId.ToString(),
+			GetOwner()->HasAuthority() ? TEXT("server") : TEXT("remote"));
+		SpawnTimedFX(GetWorld(), Def->CastFX.LoadSynchronous(), Char->GetActorLocation(), Char->GetActorRotation(), Def->FXScale, Def->FXLifetime, Char->GetRootComponent());
 		GOTAGAS::PlayWorldSound(this, Def->CastSound.Get(), Char->GetActorLocation());
 		return;
 	}

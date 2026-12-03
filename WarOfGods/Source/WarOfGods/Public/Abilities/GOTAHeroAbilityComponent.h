@@ -89,6 +89,8 @@ public:
 	int32 GetLastCastSlot() const { return LastCastSlot; }
 	/** Owner's HUD: the Living Arsenal form the server would make on the next press (None: it would be refused). */
 	EGOTAArsenalForm GetArsenalPreview() const { return ArsenalPreview; }
+	/** Server: Cybernetic Overdrive's phase ("", "overdrive" or "burnout") and seconds left in it, for tests. */
+	FString DescribeOverdrive() const;
 
 	/** Server: outgoing ability damage scale from own status (Dread weakens). */
 	float GetOutgoingDamageScale() const;
@@ -176,6 +178,14 @@ protected:
 	EGOTAArsenalForm EvaluateArsenal(const FGOTAAbilityDef& Def, bool bNear, APawn*& OutTarget, EGOTAAbilityDenied& OutDenied) const;
 	/** Server: Living Arsenal's Spear line and Striker arc for this cast's form. */
 	void ResolveArsenal(const FGOTAAbilityDef& Def, int32 HitIndex);
+	/** Server: Cybernetic Overdrive resolves: statuses, faster fragments and the health cost. */
+	void StartOverdrive(const FGOTAAbilityDef& Def, int32 Slot);
+	/** Server: Overdrive's phases (Burnout when it ends), the pending health cost, cleanup on defeat and round end. */
+	void TickOverdrive(double Now);
+	void EndOverdrive(const TCHAR* Why);
+	/** Server: takes the pending health cost through her damage system if she can be damaged now. True when paid. */
+	bool TryPayHealthCost();
+	void SetIronRegenScale(float Scale, const TCHAR* Why) const;
 	void PlayImpactPresentation(int32 Slot, const FVector& Location, AActor* Target);
 
 	// Effect helpers (server)
@@ -230,6 +240,16 @@ protected:
 	TWeakObjectPtr<APawn> CastTarget;
 	/** This cast is a defense form: not interruptible, and the Blueprint's guard, movement and flags are left alone. */
 	bool bGuardCast = false;
+	/** This cast leaves movement alone and plays no body clip (Cybernetic Overdrive): not rooted, not interruptible. */
+	bool bMovingCast = false;
+	// Cybernetic Overdrive (server). OverdriveEnd / BurnoutEnd < 0: not in that phase.
+	double OverdriveEnd = -1.0;
+	double BurnoutEnd = -1.0;
+	int32 OverdriveSlot = INDEX_NONE;
+	/** Health cost not yet taken (she could not be damaged when it resolved: dodge i-frames, Veiled). */
+	float PendingHealthCost = 0.f;
+	/** Health this frame's Overdrive cost took: the defence pass leaves it alone (no shield, no refund). */
+	float PendingCostLoss = 0.f;
 	/** Iron fragments this cast spent (Thousand Blades: projectiles to fire, or perimeter charges). */
 	int32 CastFragments = 0;
 	/** Living Arsenal: the form this cast makes; the next-form preview (server, with hysteresis; replicated to the owner). */

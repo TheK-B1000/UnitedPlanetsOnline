@@ -371,3 +371,44 @@ What the final runs show:
 Not yet verified: packaged builds (checkpoint 6), reflection under network latency, and blocks of a boss's melee attack.
 
 Possible follow-up (not done, outside this checkpoint): Iron Sense's 5-damage threat threshold could use `GOTA_LastBlockedDamage` for Blueprint attacks instead of the documented exception.
+### Checkpoint 4: Cybernetic Overdrive and Burnout (verified 2026-12-03)
+
+Code: `EGOTAAbilityKind::Overdrive` and its fields on `FGOTAAbilityDef` (`HealthCostFraction`, `FragmentRegenScale`, `BurnoutDuration`, `BurnoutStatus`/`BurnoutMagnitude`, `BurnoutBonusStatus`/`BurnoutBonusMagnitude`); `StartOverdrive`, `TickOverdrive`, `EndOverdrive` and `TryPayHealthCost` on `UGOTAHeroAbilityComponent`; `SetRegenScale` on `UGOTAIronFragmentComponent`. No new damage, health, status or cooldown system: the statuses are the existing Hasted, Empowered, Slowed and Vulnerable through `ApplyStatusTo`, the cost goes through her own `BPC_DamageSystem.TakeDamage`, the cooldown is the slot's. **The projectile perfect-dodge window is unchanged** (decision 5, declined).
+
+Behaviour as built (provisional numbers from the proposal):
+
+| | Value |
+|---|---|
+| Cast | 0.15 s, **while moving**: nothing rooted, no `Attacking`/`CanMove` change, no AI pause, no body clip (only its effect and sound), not interruptible. Slot C |
+| Cost | 15% of her current health (an active shield excluded), when it resolves; never below 1 (at 1 health it is waived). If she cannot be damaged at that moment (dodge i-frames, Veiled) it is taken the moment she can |
+| Overdrive, 6 s | Hasted 0.25 (walk x1.25), Empowered 0.20 (ability damage x1.2), fragment regeneration twice as fast (the 3 s delay after a spend is unchanged) |
+| Burnout, 3 s, always | Slowed 0.30 (walk x0.70), Vulnerable 0.10 (incoming x1.1), no fragment regeneration; regeneration resumes 2 s after it ends |
+| Cooldown | 20 s from Burnout's end (the slot shows 29 s from the cast). Refused while Overdrive or Burnout runs |
+| Ends early | defeat, round end and reset clear it with no Burnout applied, and regeneration returns to normal |
+
+**The cost is a price, not a hit.** It is applied as a final amount (no Fortified/Vulnerable scaling, unblockable, no forced interrupt), and the per-frame defence pass leaves it alone, so a shield, Fortified or Unbreakable never absorbs or refunds it. It is announced as non-hit health loss (`GOTAGAS::OnStatusDamage`, the status-tick rule), so it interrupts no cast and earns nobody "hit landed" momentum. **Hit reaction:** `BPC_DamageSystem.TakeDamage` calls `On Damage Response` whenever `IsInterruptible || ShouldForceInterrupt` (read with the dump tool, below), and BP_Player answers by playing `Montage_Sword_Hit` with **stop all montages**, which would end a block. For the cost's one call only, the damage system's `IsInterruptible` is held false and then restored exactly; no Blueprint was changed. The rules case proves a cast during a block keeps `Montage_Shield_Block` and `blk=1`.
+
+Observation, not changed (outside this checkpoint): the same Blueprint rule means any non-forced C++ damage on an idle fighter, such as a Burning tick, plays `Montage_Sword_Hit` and stops its montages, a guard included.
+
+Temporary stand-in: the cast effect is Greystone's `P_Greystone_Ultimate_Glow_Activate`; there is no power-up clip yet (a clip would fight her locomotion while moving; an upper-body one is an art need).
+
+Tooling (editor-only, read-only): `gota.Dev.DumpBlueprint` now prints a pure node's own inputs (for example an `OR`), which is how the `IsInterruptible` condition was found (`Tools/Tests/probe_damage_response.txt`).
+
+Development runs (not counted): `overdrive_dev1` passed a placeholder check but showed `Montage_Sword_Hit` playing right after the cost, which led to the `IsInterruptible` guard above; `overdrive_dev2` (the final code) passed all five cases.
+
+Verification, editor, the whole suite on the final code (Overdrive touches the shared defence pass, activation and fragment regeneration):
+
+| Run | Result |
+|---|---|
+| `overdrive_ed1`, first pass, whole suite (118 cases, report `overdrive_editor1.txt`) | 118 passed, 0 failed, 0 inconclusive, 0 deferred |
+| Reruns | none needed |
+
+One resource wait of about 100 s (other CPU at 54%) came before "Unbreakable: multiplayer"; the case then ran on a quiet machine and passed first time.
+
+What the runs show:
+
+- Duel rules: cast while walking away, the distance keeps growing, `atk=0` and no hit reaction; 19.5 of 130 (130 to 110.5); Hasted x0.25 and Empowered x0.20 (`walkx=1.25 dmgx=1.20`); the champion earns no momentum; a second press refused; the Spear does 21.6 (18 x 1.2); regeneration every 1 s; Burnout Slowed x0.30 and Vulnerable x0.10 (`walkx=0.70 inx=1.10`; the champion's slash 10 becomes 11) with no regeneration until it ends and the next 2 s later; 19.8 s of cooldown left at Burnout's end, a press refused; with Shielded 30, 15% of her own 99.5 and the shield keeps all 30; cast while blocking keeps the block montage; a reset clears it and its statuses; Veiled defers the cost until it ends; at 1 health the cost is waived; defeat clears it.
+- Horde, under attack, and Story: cost, statuses, faster regeneration, Burnout and its end; in Story, pressed after Burnout, refused by its cooldown. Another hero: no Overdrive.
+- Multiplayer: the remote Ayla's cast through her own input while walking; the server takes 15.0 of her 100, applies the statuses and Burnout and refuses her press after it; the host earns no momentum from her cost; her own HUD shows Hasted and Empowered, then Slowed and Vulnerable.
+
+Not yet verified: packaged builds (checkpoint 6), and Overdrive under network latency.

@@ -1,0 +1,15 @@
+# Ayla Checkpoint 3.4 (2026-12-03): Cybernetic Overdrive in Horde through the local input path, with the wave attacking:
+# cost, statuses, faster fragments, then Burnout and its end.
+r.MotionBlurQuality 0
+# Setup only (not balance): Sustain keeps the idle test player alive through the wave.
+gota.Net.Sustain 60 70
+wait 22
+gota.Iron.Set 0
+wait 0.3
+gota.Net.Ability -1 2
+wait 4
+gota.Iron.Dump
+wait 6
+gota.Iron.Dump
+gota.Net.Sustain 0
+quit

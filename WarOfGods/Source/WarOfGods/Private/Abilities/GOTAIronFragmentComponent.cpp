@@ -336,6 +336,30 @@ void UGOTAIronFragmentComponent::DebugRegen(bool bOn)
 	UE_LOG(LogGOTAIron, Log, TEXT("IRON %s regen %s"), *GetNameSafe(GetOwner()), bOn ? TEXT("on") : TEXT("off"));
 }
 
+void UGOTAIronFragmentComponent::SetRegenScale(float Scale, const TCHAR* Why)
+{
+	Scale = FMath::Max(0.f, Scale);
+	if (FMath::IsNearlyEqual(Scale, RegenScale))
+	{
+		return;
+	}
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Scale <= 0.f)
+	{
+		NextRegenAt = FMath::Max(NextRegenAt, Now + RegenInterval);
+	}
+	else if (RegenScale <= 0.f)
+	{
+		NextRegenAt = Now + RegenInterval / Scale; // after a pause, a full interval before the first one
+	}
+	else
+	{
+		NextRegenAt = FMath::Min(NextRegenAt, Now + RegenInterval / Scale); // faster now: never wait out the slower clock
+	}
+	RegenScale = Scale;
+	UE_LOG(LogGOTAIron, Log, TEXT("IRON %s regen x%.1f (%s)"), *GetNameSafe(GetOwner()), RegenScale, Why);
+}
+
 void UGOTAIronFragmentComponent::Expose(APawn* Attacker, double Now)
 {
 	if (const double* Last = LastExposed.Find(Attacker); Last && Now - *Last < ExposeGap)
@@ -407,10 +431,15 @@ void UGOTAIronFragmentComponent::TickServer(double Now)
 		NextRegenAt = FMath::Max(NextRegenAt, Now + (Fragments >= MaxFragments ? RegenInterval : 0.0));
 		return;
 	}
+	if (RegenScale <= 0.f)
+	{
+		NextRegenAt = FMath::Max(NextRegenAt, Now + RegenInterval); // Burnout: none
+		return;
+	}
 	if (Now - LastSpentAt >= RegenDelayAfterSpend && Now >= NextRegenAt)
 	{
-		NextRegenAt = Now + RegenInterval;
-		Gain(1, TEXT("regen"));
+		NextRegenAt = Now + RegenInterval / RegenScale;
+		Gain(1, RegenScale > 1.f ? TEXT("regen, overdrive") : TEXT("regen"));
 	}
 }
 

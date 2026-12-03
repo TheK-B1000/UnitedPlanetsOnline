@@ -232,6 +232,21 @@ HEROES = {
              impact_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/p_Countess_BladeSiphon_HitFX",
              guard_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/P_Countess_BladeSiphon_RingFX", fx_scale=0.8, kick=0.5,
              ai=dict(priority=1.1, min=0, max=600)),
+        # Checkpoint 3.4. Card: "Increase speed, strength and reflexes." Self, cast 0.15 s while moving (nothing rooted,
+        # no body clip, not interruptible). Costs 15% of her current health (shield excluded, never below 1), taken
+        # through her own damage system as a final cost. For 6 s: Hasted 0.25, Empowered 0.20 (ability damage) and
+        # fragment regeneration twice as fast. Then Burnout, always, 3 s: Slowed 0.30, Vulnerable 0.10, no regeneration.
+        # Cooldown 20 s from Burnout's end. The projectile perfect-dodge window is NOT changed (author, 2026-11-28).
+        # Provisional numbers; the cast FX is a TEMPORARY Paragon stand-in (no power-up clip yet).
+        dict(id="CyberneticOverdrive", name="Cybernetic Overdrive", short="Overdrive", kind=K.OVERDRIVE,
+             desc="Increase speed, strength and reflexes for 6 s at the cost of 15% of her health. Burnout follows: slowed and vulnerable for 3 s.",
+             damage=0, cooldown=20, cast=0.15, recovery=0.0, interruptible=False,
+             status=ST.HASTED, status_duration=6.0, magnitude=0.25,
+             bonus_status=ST.EMPOWERED, bonus_duration=6.0, bonus_magnitude=0.20,
+             health_cost=0.15, regen_scale=2.0,
+             burnout=3.0, burnout_status=ST.SLOWED, burnout_magnitude=0.30, burnout_bonus_status=ST.VULNERABLE, burnout_bonus_magnitude=0.10,
+             cast_fx=GFX + "P_Greystone_Ultimate_Glow_Activate", fx_scale=0.7, fx_life=1.5, kick=0.0,
+             ai=dict(priority=0.8, min=0, max=900, max_hp=1.0)),
     ]),
 }
 
@@ -366,6 +381,13 @@ def build_set(hero, cfg):
         d.set_editor_property("guard_reflect_fraction", float(a.get("guard_reflect", 0)))
         d.set_editor_property("form_switch_distance", float(a.get("form_switch", 300)))
         d.set_editor_property("form_hysteresis", float(a.get("form_hysteresis", 30)))
+        d.set_editor_property("health_cost_fraction", float(a.get("health_cost", 0)))
+        d.set_editor_property("fragment_regen_scale", float(a.get("regen_scale", 1.0)))
+        d.set_editor_property("burnout_duration", float(a.get("burnout", 0)))
+        d.set_editor_property("burnout_status", a.get("burnout_status", ST.NONE))
+        d.set_editor_property("burnout_magnitude", float(a.get("burnout_magnitude", 0)))
+        d.set_editor_property("burnout_bonus_status", a.get("burnout_bonus_status", ST.NONE))
+        d.set_editor_property("burnout_bonus_magnitude", float(a.get("burnout_bonus_magnitude", 0)))
         for key, prop in (("near", "near_form"), ("far", "far_form")):
             fd = a.get(key)
             if not fd:

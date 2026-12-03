@@ -1,0 +1,17 @@
+# Ayla Checkpoint 3.4 multiplayer (2026-12-03), host side. The remote Ayla casts Cybernetic Overdrive through her own
+# input while walking; the server takes the cost, applies the statuses and Burnout. Nobody attacks: the host must earn
+# no "hit landed" momentum from her cost.
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.AI off
+gota.Iron.Regen off
+gota.Ability.Place 300
+gota.Iron.Set 0
+gota.Iron.Regen on
+wait 7
+gota.Iron.Dump
+wait 12
+gota.Iron.Dump
+wait 20
+quit

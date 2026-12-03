@@ -48,7 +48,8 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
              "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt"),
              "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt"),
-             "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_client.txt")}
+             "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_client.txt"),
+             "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -412,7 +413,7 @@ CASES = {
         ("Duel rules: refusals, spear, cooldown, hysteresis at 3 m, striker, spear pierces an exposed guard, shield keeps block and parry, reflection, expiry, defeat",
          "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_arsenal_rules.txt",
          [(r"LivingArsenal denied \(OutOfRange\)", 1), (r"LivingArsenal denied \(Fragments\)", 1), (r"LivingArsenal denied \(Cooldown\)", 1),
-          (r"(?s)denied \(OutOfRange\).*?fragments=6/6.*?cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0\]", True),
+          (r"(?s)denied \(OutOfRange\).*?fragments=6/6.*?cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0[\] ]", True),  # a third ability may follow
           (r"(?s)denied \(Fragments\).*?fragments=2/6", True),
           (r"LivingArsenal \(IronArsenal\) cast 0\.35s target=BP_Enemy\S+ momentum-0 form=Spear dist=450 fragments=3 cooldown 5\.0s", 3),
           (r"spent 3 \(Spear\) -> 3/6", True),
@@ -446,6 +447,55 @@ CASES = {
         ("another hero: no Living Arsenal, no reflection", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_arsenal_rules.txt",
          [(r"LivingArsenal", False), (r"IRON SHIELD", False), (r"ARSENAL PREVIEW", False)]),
     ],
+    "AylaOverdrive": [
+        ("Duel rules: cast while moving, cost, statuses, damage, faster fragments, Burnout, cooldown after Burnout, shield, reset, Veiled, never fatal, defeat",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_overdrive_rules.txt",
+         [(r"CyberneticOverdrive \(Overdrive\) cast 0\.15s while moving, cooldown 29\.0s \(20\.0s after Burnout\)", 5),
+          (r"CyberneticOverdrive moving cast shown \(server\)", 5),
+          # 1. while walking away: no root, no Attacking, no hit reaction from her own cost; the champion earns nothing
+          (r"(?s)STATE s0 \S+ hp=130 \S+ \S+ \S+ \S+ \S+ atk=0 montage=- dist=\d+\s.*?ABILITY use fighter=0 slot=2.*?STATE s0 \S+ hp=1[13]0 \S+ \S+ \S+ \S+ \S+ atk=0 montage=- dist=\d+\s"
+           r".*?STATE s0 \S+ hp=110 \S+ \S+ \S+ \S+ \S+ atk=0 montage=- dist=([5-9]\d\d|1\d\d\d)\s", True),
+          (r"STATE s1 \S+ hp=260 mom=0 ", 2),
+          (r"OVERDRIVE BP_Player\S+ up for 6\.0s: Hasted x0\.25, Empowered x0\.20, fragment regeneration x2\.0; cost 19\.5 \(15% of 130\.0\)", 2),
+          (r"OVERDRIVE BP_Player\S+ pays 19\.5 health: 130\.0 -> 110\.5", 2),
+          (r"gas=\[Hasted 5\.\ds x0\.25 Empowered 5\.\ds x0\.20\] immune=\[\] walkx=1\.25 dmgx=1\.20 inx=1\.00", True),
+          (r"CyberneticOverdrive denied \(Cooldown\)", 2),
+          (r"LivingArsenal hit BP_Enemy\S+ for 21\.6 \(landed=1\)", 1),  # 18 x 1.2
+          (r"\+1 \(regen, overdrive\)", (2, 3)),
+          # Burnout: always, 3 s, the existing statuses; no regeneration until it ends, then 2 s to the next
+          (r"OVERDRIVE BP_Player\S+ ends: Burnout 3\.0s \(Slowed x0\.30, Vulnerable x0\.10, no fragment regeneration\)", 1),
+          (r"gas=\[Slowed 2\.\ds x0\.30 Vulnerable 2\.\ds x0\.10\] immune=\[\] walkx=0\.70 dmgx=1\.00 inx=1\.10", True),
+          (r"incoming x1\.10 on a Blueprint hit: 10\.0 -> 11\.0", 1),
+          (r"(?s)ends: Burnout 3\.0s.*?set -> 2/6.*?fragments=2/6.*?Burnout over; cooldown 19\.\ds left.*?fragments=2/6.*?\+1 \(regen\) -> 3/6", True),
+          (r"(?s)ends: Burnout(?:(?!Burnout over).)*\+1 \(regen", False),
+          (r"cd=\[[^\]]*CyberneticOverdrive:19\.\d\]", True),
+          # a shield is not hers: 15% of her own 99.5, the 30 shield untouched; cast while blocking keeps the block montage
+          (r"OVERDRIVE BP_Player\S+ up for 6\.0s: \S+ \S+ \S+ \S+ \S+ \S+ \S+; cost 14\.9 \(15% of 99\.5\)", 1),
+          (r"pays 14\.9 health: 129\.5 -> 114\.6", 1), (r"shield absorbed", False), (r"shield=30\.0", True),
+          (r"(?s)STATE s0 \S+ hp=\S+ \S+ inv=0 blk=1 \S+ \S+ atk=0 montage=Montage_Shield_Block\S+ dist=\d+\s.*?pays 14\.9"
+           r".*?STATE s0 \S+ hp=\S+ \S+ inv=0 blk=1 \S+ \S+ atk=0 montage=Montage_Shield_Block", True),
+          # a reset clears it with its statuses; Veiled defers the cost; never fatal; defeat clears it
+          (r"OVERDRIVE BP_Player\S+ cleared \(reset\) before Burnout", 3), (r"regen x1\.0 \(reset\)", 3),
+          (r"cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0 CyberneticOverdrive:0\.0\] gas=\[\] walkx=1\.00", True),
+          (r"(?s)cost (\d+\.\d) \(15% of \S+\)\s.*?cost waits: she cannot be damaged right now.*?Veiled off -> IsInvincible=0.*?pays \1 health", True),
+          (r"cost waived: at 1\.0 health", 1), (r"(?s)cost waived.*?STATE s0 \S+ hp=1 ", True),
+          (r"(?s)cleared \(defeated\) before Burnout.*?regen x1\.0 \(defeated\)", True),
+          (r"CyberneticOverdrive cancelled", False), (r"blocked=[1-9]", False)]),
+        ("Horde: under attack, cost, statuses, faster fragments, Burnout and its end", "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry?Hero=Ayla?DevHeroes=1",
+         "ayla_overdrive_horde.txt",
+         [(r"CyberneticOverdrive \(Overdrive\) cast 0\.15s while moving, cooldown 29\.0s", 1),
+          (r"OVERDRIVE BP_Player\S+ up for 6\.0s: Hasted x0\.25, Empowered x0\.20", 1), (r"OVERDRIVE BP_Player\S+ pays \d+\.\d health", 1),
+          (r"\+1 \(regen, overdrive\)", (2, 6)), (r"OVERDRIVE BP_Player\S+ ends: Burnout 3\.0s", 1), (r"OVERDRIVE BP_Player\S+ Burnout over", 1),
+          (r"(?s)ends: Burnout(?:(?!Burnout over).)*\+1 \(regen", False), (r"blocked=[1-9]", False)]),
+        ("Story: cost, statuses, Burnout and its end; pressed after Burnout, refused by its cooldown", "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story?Hero=Ayla?DevHeroes=1",
+         "ayla_overdrive_story.txt",
+         [(r"CyberneticOverdrive \(Overdrive\) cast 0\.15s while moving, cooldown 29\.0s", 1),
+          (r"OVERDRIVE BP_Player\S+ pays \d+\.\d health", 1), (r"OVERDRIVE BP_Player\S+ ends: Burnout 3\.0s", 1),
+          (r"(?s)Burnout over; cooldown 1\d\.\ds left.*?CyberneticOverdrive denied \(Cooldown\)", True), (r"blocked=[1-9]", False)]),
+        ("another hero: no Cybernetic Overdrive", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_overdrive_rules.txt",
+         [(r"CyberneticOverdrive", False), (r"OVERDRIVE", False), (r"regen x", False)]),
+    ],
+    "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
     "AylaIronMP": [],  # multiplayer only: the server pays a remote Ayla's blocks; she sees her own count
@@ -631,6 +681,16 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
+    "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_host.txt",
+                        [(r"CyberneticOverdrive \(Overdrive\) cast 0\.15s while moving, cooldown 29\.0s", 1),  # the remote's, by her own input
+                         (r"CyberneticOverdrive moving cast shown \(server\)", 1),
+                         (r"OVERDRIVE BP_Player\S+ up for 6\.0s: Hasted x0\.25, Empowered x0\.20, fragment regeneration x2\.0; cost 15\.0 \(15% of 100\.0\)", 1),
+                         (r"OVERDRIVE BP_Player\S+ pays 15\.0 health: 100\.0 -> 85\.0", 1), (r"\(hit landed\)", False),
+                         (r"\+1 \(regen, overdrive\)", (2, 6)), (r"OVERDRIVE BP_Player\S+ ends: Burnout 3\.0s", 1),
+                         (r"(?s)Burnout over; cooldown 1\d\.\ds left.*?CyberneticOverdrive denied \(Cooldown\)", True), (r"blocked=[1-9]", False)],
+                        [(r"CyberneticOverdrive moving cast shown \(remote\)", 1),
+                         (r"FEEDBACK CHIPS local=\[(Empowered \S+ Hasted|Hasted \S+ Empowered) \S+\]", True),
+                         (r"FEEDBACK CHIPS local=\[(Vulnerable \S+ Slowed|Slowed \S+ Vulnerable) \S+\]", True), (r"blocked=[1-9]", False)]),
     "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_host.txt",
                       [(r"LivingArsenal \(IronArsenal\) cast 0\.35s target=BP_Player\S+ momentum-0 form=Spear dist=4\d\d fragments=3 cooldown 5\.0s", 1),
                        (r"LivingArsenal \(IronArsenal\) cast 0\.15s target=BP_Player\S+ momentum-0 form=Striker dist=\d+ fragments=3 cooldown 5\.0s", 1),

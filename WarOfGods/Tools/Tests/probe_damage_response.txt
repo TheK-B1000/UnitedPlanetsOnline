@@ -1,0 +1,5 @@
+# Read-only: how a non-forced hit reaches a damage response (Overdrive's cost, status ticks).
+gota.Dev.DumpBlueprint /Game/DamageSystem/BPC_DamageSystem TakeDamage
+gota.Dev.DumpBlueprint /Game/Player/BP_Player Damage Response
+gota.Dev.DumpBlueprint /Game/Player/BP_Player Damage
+quit
