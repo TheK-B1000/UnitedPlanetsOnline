@@ -1,0 +1,24 @@
+# Ayla Checkpoint 3.6 (2026-12-03): the remote Ayla's whole kit through her own input, in Duel, Story or Horde (the same
+# pair runs in all three; the runner can add network latency and loss to both processes). The host is Ayla too and
+# stays put. Test setup only: Sustain keeps both alive; the wave (if any) is held still with one Stunned while she
+# raises her guard for the Perimeter and the Shield (control recovery off so the hold is one status), so a swing
+# cannot break her guard just before a guarded press; fragments and momentum are granted on the server.
+waitplayers 2 120
+r.MotionBlurQuality 0
+gota.Net.Sustain 60 150
+wait 16
+gota.Iron.Set 6
+gota.GAS.ControlRecovery 0
+gota.Net.Status ea Stunned 18 0
+wait 12
+gota.Iron.Set 6
+wait 8
+gota.GAS.ControlRecovery 2
+gota.Net.Momentum 1 100
+wait 6
+gota.Net.Momentum 1 100
+wait 30
+gota.Iron.Dump
+wait 15
+gota.Net.Sustain 0
+quit

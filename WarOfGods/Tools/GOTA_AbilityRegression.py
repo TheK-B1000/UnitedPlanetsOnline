@@ -46,6 +46,25 @@ CAST_DOMINION = r"IronDominion \(IronDominion\) cast 0\.60s target=\S+ momentum-
 PLACED_DOMINION = (r"DOMINION BP_Player\S+ placed: radius 700, arms in 0\.8s, active 6\.0s; strike 6\.0 every 1\.0s \(boss x0\.50\); "
                    r"slow x0\.30 \(boss x0\.15\), exposed x0\.15 \(boss x0\.08\); captures projectiles=1")
 BLOCKED_DOMINION = r"IronDominion reached BP_Enemy\S+ \(damage 6\.0, landed=0\)"
+# Ayla's whole kit, used by the remote player through her own input (Checkpoint 3.6): the server's decisions (host log)
+# and what her own screen shows (client log). The same checks in Duel, Story and Horde, with or without latency.
+KIT_HOST = [(r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 1),
+            (r"BP_Player\S+: ThousandBlades \(IronBlades, guard form\) cast 0\.10s fragments=6 cooldown 10\.0s", 1),
+            (r"IRON PERIMETER BP_Player\S+ up: 6 charge", 1),
+            (r"LivingArsenal \(IronArsenal, guard form Shield\) cast 0\.10s fragments=2 cooldown 5\.0s", 1),
+            (r"OVERDRIVE BP_Player\S+ up for 6\.0s: Hasted x0\.25, Empowered x0\.20", 1), (r"OVERDRIVE BP_Player\S+ ends: Burnout 3\.0s", 1),
+            (r"IronDominion \(IronDominion\) cast 0\.60s target=\S+ momentum-100\s", 1), (PLACED_DOMINION, 1), (r"DOMINION BP_Player\S+ armed", 1),
+            (r"IRON BP_Player\S+ \+\d \(iron dominion, inside\) -> 6/6", (0, 1)),  # none if she is already full
+            (r"ThousandBlades free inside Iron Dominion \(6 fragment\(s\), none spent\)", 1),
+            (r"DOMINION BP_Player\S+ ended \(duration\): 6 strike", 1),
+            (r"BP_Player\S+: \w+ denied", False), (r"blocked=[1-9]", False)]
+KIT_CLIENT = [(r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 1),
+              (r"ThousandBlades guard form shown \(remote\)", 1), (r"IRON PERIMETER BP_Player\S+ \[client, owner\] 6 charge\(s\)", True),
+              (r"ARSENAL PREVIEW BP_Player\S+ \[client\] SHIELD", True), (r"LivingArsenal guard form shown \(remote\)", 1),
+              (r"FEEDBACK CHIPS local=\[(Empowered \S+ Hasted|Hasted \S+ Empowered) \S+\]", True),
+              (r"FEEDBACK CHIPS local=\[(Vulnerable \S+ Slowed|Slowed \S+ Vulnerable) \S+\]", True),
+              (r"ZONE MARK IronDominion threat=0 ", 1), (r"DOMINION MARK \S+ \[client\] telegraph: 16 shards, shell=1", 1),
+              (r"DOMINION MARK \S+ \[client\] active shown", 1), (r"blocked=[1-9]", False)]
 # Multiplayer cases whose remote player is not the default UPA Warden: (client hero, client script).
 MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
@@ -55,7 +74,9 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt"),
              "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_client.txt"),
              "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_client.txt"),
-             "AylaDominionMP": ("Ayla", "ayla_dominion_mp_client.txt")}
+             "AylaDominionMP": ("Ayla", "ayla_dominion_mp_client.txt"),
+             "AylaKitDuelMP": ("Ayla", "ayla_kit_mp_client.txt"), "AylaKitStoryMP": ("Ayla", "ayla_kit_mp_client.txt"),
+             "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -566,7 +587,10 @@ CASES = {
         ("another hero: no Iron Dominion", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_dominion_rules.txt",
          [(r"IronDominion", False), (r"DOMINION", False)]),
     ],
-    "AylaDominionMP": [],  # multiplayer only: each Ayla's dome over the other; remote telegraph, strikes, capture
+    "AylaDominionMP": [],
+    "AylaKitDuelMP": [],  # multiplayer only: a remote Ayla's whole kit through her own input (Checkpoint 3.6)
+    "AylaKitStoryMP": [],
+    "AylaKitHordeMP": [],  # multiplayer only: each Ayla's dome over the other; remote telegraph, strikes, capture
     "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
@@ -722,6 +746,8 @@ MP_URL = {
     "StatusHUDStory": "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story",
     "HazardCoop": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
     "AylaHorde": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
+    "AylaKitStoryMP": "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story",
+    "AylaKitHordeMP": "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry",
 }
 # The remote player's shared health bar: present, and full while the shield takes the hit.
 # Enemies may land hits in Horde, so the bar is compared with this player's real health rather than a fixed value.
@@ -753,6 +779,9 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
+    "AylaKitDuelMP": ("Ayla", "ayla_kit_mp_host.txt", KIT_HOST, KIT_CLIENT),
+    "AylaKitStoryMP": ("Ayla", "ayla_kit_mp_host.txt", KIT_HOST, KIT_CLIENT),
+    "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_host.txt", KIT_HOST, KIT_CLIENT),
     "AylaDominionMP": ("Ayla", "ayla_dominion_mp_host.txt",
                        [(r"BP_Player_C_0: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),
                         (r"BP_Player_C_1: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),  # the remote's, by its own input
@@ -959,10 +988,12 @@ def exe_and_args(packaged):
     return [EDITOR, UPROJECT], ["-game"]
 
 
-def launch(packaged, url, script, log, extra=(), timeout=420, wait=True):
+def launch(packaged, url, script, log, extra=(), timeout=420, wait=True, pre=""):
     exe, mode = exe_and_args(packaged)
+    pre = pre.strip().strip(",")
     args = exe + [url] + mode + ["-windowed", "-ResX=1280", "-ResY=720", "-nosplash", "-unattended", "-nop4", "-log",
-                                 "-abslog=" + log, '-ExecCmds=gota.Heroes.AllowInDevelopment 1,gota.Test.Run Tools/Tests/' + script] + list(extra)
+                                 "-abslog=" + log, '-ExecCmds=gota.Heroes.AllowInDevelopment 1,' + (pre + "," if pre else "")
+                                 + 'gota.Test.Run Tools/Tests/' + script] + list(extra)
     if os.path.exists(log):
         os.remove(log)
     p = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -1060,6 +1091,9 @@ def run_suite(a):
         for f in os.listdir(os.path.join(ROOT, "Tools", "Tests")):
             shutil.copy2(os.path.join(ROOT, "Tools", "Tests", f), dst)
     mode = "packaged" if a.packaged else "editor"
+    for side in ("HOST", "CLIENT"):
+        if os.environ.get("GOTA_MP_%s_EXEC" % side):
+            print("NETWORK EMULATION (multiplayer %s): %s" % (side.lower(), os.environ["GOTA_MP_%s_EXEC" % side]))
     fails = 0
     tally = {"PASS": 0, "FAIL": 0, "INCONCLUSIVE": 0, "DEFERRED": 0}
     checking = not a.check_only and a.resources != "off"
@@ -1153,7 +1187,8 @@ def run_suite(a):
             continue
         mon = RH.Monitor() if checking else None
         if not a.check_only:
-            host = launch(a.packaged, MP_URL.get(ability, QUARRY) + "?Hero=%s?DevHeroes=1?listen" % hero, host_script, host_log, wait=False)
+            host = launch(a.packaged, MP_URL.get(ability, QUARRY) + "?Hero=%s?DevHeroes=1?listen" % hero, host_script, host_log, wait=False,
+                          pre=os.environ.get("GOTA_MP_HOST_EXEC", ""))
             # Start the client once the host is listening (a cold host start took 49 s; a fixed 15 s launched the
             # client too early and it never joined). The host script itself waits for the client (waitplayers).
             deadline = time.time() + 150
@@ -1162,7 +1197,8 @@ def run_suite(a):
                 time.sleep(1)
             time.sleep(2)
             client_hero, client_script = MP_CLIENT.get(ability, ("UPAWarden", "gale_mp_client.txt"))
-            launch(a.packaged, "127.0.0.1?Hero=%s" % client_hero, client_script, client_log, extra=["-LogCmds=LogGOTAAbility Verbose"], timeout=300)
+            launch(a.packaged, "127.0.0.1?Hero=%s" % client_hero, client_script, client_log, extra=["-LogCmds=LogGOTAAbility Verbose"], timeout=300,
+                   pre=os.environ.get("GOTA_MP_CLIENT_EXEC", ""))
             try:
                 host.wait(timeout=180)  # host scripts stay up 75 s after their action so a slow client can finish checking
             except subprocess.TimeoutExpired:
