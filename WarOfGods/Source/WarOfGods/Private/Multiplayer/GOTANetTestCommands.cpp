@@ -1789,7 +1789,98 @@ namespace GOTANetTest
 			return true;
 		}), 0.f);
 	}
-	static FAutoConsoleCommand CmdHold(TEXT("gota.Net.Hold"), TEXT("Local test: <block|away|stop> [seconds]: hold block facing the nearest enemy, or walk away from it."), FConsoleCommandWithArgsDelegate::CreateStatic(&Hold));
+	/** Server test: one deliberate server hitch (a long frame) right after a remote player's dodge cue starts here. */
+	static void HitchOnCue(const TArray<FString>& Args)
+	{
+		static FTSTicker::FDelegateHandle Handle;
+		const float Seconds = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 1.f;
+		const double Until = FPlatformTime::Seconds() + (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 60.0);
+		FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+		UE_LOG(LogGOTANet, Log, TEXT("NET hitch armed: %.2fs after the next remote dodge cue"), Seconds);
+		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Seconds, Until](float)
+		{
+			UWorld* W = GameWorld();
+			if (!W || FPlatformTime::Seconds() > Until)
+			{
+				UE_LOG(LogGOTANet, Warning, TEXT("NET hitch: no remote dodge cue seen"));
+				Handle.Reset();
+				return false;
+			}
+			for (TActorIterator<ACharacter> It(W); It; ++It)
+			{
+				const UAnimInstance* Anim = It->GetMesh() ? It->GetMesh()->GetAnimInstance() : nullptr;
+				if (!Anim || !It->IsPlayerControlled() || It->IsLocallyControlled())
+				{
+					continue;
+				}
+				for (const FAnimMontageInstance* Inst : Anim->MontageInstances)
+				{
+					if (Inst && Inst->IsActive() && Inst->Montage && Inst->Montage->GetName() == TEXT("AM_GOTA_DodgeCue"))
+					{
+						const double T0 = FPlatformTime::Seconds();
+						FPlatformProcess::Sleep(Seconds);
+						UE_LOG(LogGOTANet, Log, TEXT("NET hitch: one %.2fs frame after %s's dodge cue (game time is clamped per frame)"),
+							FPlatformTime::Seconds() - T0, *It->GetName());
+						Handle.Reset();
+						return false;
+					}
+				}
+			}
+			return true;
+		}), 0.f);
+	}
+	static FAutoConsoleCommand CmdHitchOnCue(TEXT("gota.Net.HitchOnCue"), TEXT("Server test: <seconds> [timeout]: stall one frame right after a remote player's dodge cue starts."), FConsoleCommandWithArgsDelegate::CreateStatic(&HitchOnCue));
+
+	/** Server test: when player <defender>'s guard rises on the server (down, then up: a fresh block, not the tail of one
+	 *  already ending), player <attacker> swings (its real MeleeAttack). */
+	static void AttackWhenGuarded(const TArray<FString>& Args)
+	{
+		static FTSTicker::FDelegateHandle Handle;
+		static bool bSeenDown = false;
+		const int32 AttackerIdx = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+		const int32 DefenderIdx = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1;
+		const double Start = FPlatformTime::Seconds();
+		const double Until = Start + (Args.Num() > 2 ? FCString::Atof(*Args[2]) : 6.0);
+		FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+		bSeenDown = false;
+		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([AttackerIdx, DefenderIdx, Start, Until](float)
+		{
+			APawn* Attacker = PlayerPawn(AttackerIdx);
+			APawn* Defender = PlayerPawn(DefenderIdx);
+			if (!Attacker || !Defender || FPlatformTime::Seconds() > Until)
+			{
+				UE_LOG(LogGOTANet, Warning, TEXT("NET attack-when-guarded: %s never guarded within the time"), *GetNameSafe(Defender));
+				Handle.Reset();
+				return false;
+			}
+			const UActorComponent* DS = UGOTACombatantObserver::FindDamageSystem(Defender);
+			const FBoolProperty* P = DS ? FindFProperty<FBoolProperty>(DS->GetClass(), TEXT("IsBlocking")) : nullptr;
+			if (!P || !P->GetPropertyValue_InContainer(DS))
+			{
+				bSeenDown = true;
+				return true;
+			}
+			if (!bSeenDown)
+			{
+				return true; // already guarding when armed: wait for the next block
+			}
+			FRotator Face = (Defender->GetActorLocation() - Attacker->GetActorLocation()).Rotation();
+			Face.Pitch = 0.f;
+			Attacker->SetActorRotation(Face);
+			if (APlayerController* PC = Cast<APlayerController>(Attacker->GetController()))
+			{
+				PC->SetControlRotation(Face);
+			}
+			FGOTABlueprintCombat::Call(Attacker, TEXT("MeleeAttack"));
+			UE_LOG(LogGOTANet, Log, TEXT("NET attack-when-guarded: %s guarding after %.2fs; %s swings"), *Defender->GetName(),
+				FPlatformTime::Seconds() - Start, *Attacker->GetName());
+			Handle.Reset();
+			return false;
+		}), 0.f);
+	}
+	static FAutoConsoleCommand CmdAttackWhenGuarded(TEXT("gota.Net.AttackWhenGuarded"), TEXT("Server test: <attacker> <defender> [timeout]: player <attacker> swings once player <defender>'s guard rises on the server."), FConsoleCommandWithArgsDelegate::CreateStatic(&AttackWhenGuarded));
+
+	static FAutoConsoleCommand CmdHold(TEXT("gota.Net.Hold"),TEXT("Local test: <block|away|stop> [seconds]: hold block facing the nearest enemy, or walk away from it."), FConsoleCommandWithArgsDelegate::CreateStatic(&Hold));
 	static FAutoConsoleCommand CmdSustain(TEXT("gota.Net.Sustain"), TEXT("Server test harness: heal living players <hp/s> (default 15) for <seconds> through their own Heal; 0 stops. Not balance evidence."), FConsoleCommandWithArgsDelegate::CreateStatic(&Sustain));
 	static FAutoConsoleCommand CmdSpawnEnemies(TEXT("gota.Net.SpawnEnemies"), TEXT("Server stress test: spawn <count> plain melee enemies around player 0 [radius]."), FConsoleCommandWithArgsDelegate::CreateStatic(&SpawnEnemies));
 	static FAutoConsoleCommand CmdPolicy(TEXT("gota.Net.Policy"), TEXT("Server test: replace a status policy on <pN|eN|b>: <Slow,Stun,Burn|none> [Status durScale magScale]."), FConsoleCommandWithArgsDelegate::CreateStatic(&NetPolicy));

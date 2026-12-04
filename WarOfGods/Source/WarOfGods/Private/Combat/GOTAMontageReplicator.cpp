@@ -6,6 +6,7 @@
 #include "Animation/AnimMontage.h"
 #include "Arenas/Duel/GOTADuelCombat.h"
 #include "Bosses/GOTABossComponent.h"
+#include "Characters/GOTAPlayerCharacter.h"
 #include "Combat/GOTACombatantObserver.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
@@ -233,8 +234,20 @@ void UGOTAMontageReplicator::HandleMontageStarted(UAnimMontage* Montage)
 	Multicast_PlayMontage(Montage, Anim->Montage_GetPlayRate(Montage), Anim->Montage_GetPosition(Montage), Sent);
 }
 
+bool UGOTAMontageReplicator::IsDodgeCue(const UAnimMontage* Montage)
+{
+	static const FString CuePath(AGOTAPlayerCharacter::DodgeCuePath);
+	return Montage && Montage->GetPathName() == CuePath;
+}
+
 void UGOTAMontageReplicator::HandleMontageEnded(UAnimMontage* Montage, bool bInterrupted)
 {
+	if (IsDodgeCue(Montage))
+	{
+		// Diagnostic (Checkpoint 3.6; bound on the server only): when a dodge cue ends there, and whether it was cut short.
+		UE_LOG(LogGOTAMontageRep, Log, TEXT("MREP end %s on %s [server]%s"), *Montage->GetName(), *GetNameSafe(GetOwner()),
+			bInterrupted ? TEXT(" INTERRUPTED") : TEXT(""));
+	}
 	if (bInterrupted && ShouldReplicate(Montage))
 	{
 		Multicast_StopMontage(Montage, 0.2f);
@@ -275,6 +288,15 @@ void UGOTAMontageReplicator::Multicast_PlayMontage_Implementation(UAnimMontage* 
 	}
 	const APawn* Pawn = Cast<APawn>(GetOwner());
 	const bool bPlayer = Pawn && Pawn->IsPlayerControlled();
+	// The owner's own dodge cue: its machine always plays it at the dodge (AGOTAPlayerCharacter::NotifyDodgePerformed)
+	// before telling the server, so the server's copy is never needed there. A late copy (packet loss, a slow server
+	// frame) used to arrive after the local cue had finished, and the owner saw the dodge twice. Observers still play it.
+	if (bPlayer && Pawn->IsLocallyControlled() && IsDodgeCue(Montage))
+	{
+		UE_LOG(LogGOTAMontageRep, Log, TEXT("MREP #%d %s on %s (owner): played locally at the dodge, skipped%s"), EventId, *Montage->GetName(),
+			*GetNameSafe(Pawn), Anim->Montage_IsPlaying(Montage) ? TEXT("") : TEXT(" (local cue already over)"));
+		return;
+	}
 	// Already playing: the player Blueprint's own multicast (or the engine's root-motion replication) got here first.
 	if (bPlayer && Anim->Montage_IsPlaying(Montage))
 	{

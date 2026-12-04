@@ -1,0 +1,16 @@
+# Ayla Checkpoint 3.6 follow-up (2026-12-04): remote side of ayla_dodge_late_mp_host. After watching the host's two
+# dodges (observer playback), this machine delays everything it sends by 700 ms, so the server's copy of each of its
+# own dodge cues comes back after the local cue (0.45 s) has finished: the late echo seen once under 120 ms + loss.
+# Then two real dodges, 1.3 s apart (back to back, as the Blueprint re-arms after 1.0 s). The owner must show each
+# once; observers (the host) must still see both.
+wait 18
+gota.Test.Body
+gota.Net.MontageTrace 45
+wait 5
+NetEmulation.PktLag 700
+wait 5
+gota.Net.LocalCallF DodgeInDirection 450
+wait 1.3
+gota.Net.LocalCallF DodgeInDirection 450
+wait 20
+quit

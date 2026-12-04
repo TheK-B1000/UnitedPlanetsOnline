@@ -1,0 +1,8 @@
+# DIAGNOSTIC copy (2026-12-04) of the original AylaIronMP pair, kept to show why it lost the guard under latency: the client's gota.Net.Hold block re-presses StartBlock every 0.3 s for the whole hold. Not a certification case.
+# Remote side of ayla_iron_mp_host: guard through the host's two attacks.
+wait 18
+gota.Test.Body
+wait 4
+gota.Net.Hold block 20
+wait 30
+quit

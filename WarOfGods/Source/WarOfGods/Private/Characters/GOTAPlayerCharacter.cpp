@@ -93,6 +93,33 @@ bool AGOTAPlayerCharacter::IsDefendingNow() const
 	return GOTANetGuard::ReadBool(DS, TEXT("IsBlocking")) || GOTANetGuard::ReadBool(this, TEXT("IsWithinParryWindow"));
 }
 
+void AGOTAPlayerCharacter::LogBlockRpc(bool bStart)
+{
+	// Diagnostic only (Checkpoint 3.6): a remote owner's block request as the server receives it, before it runs. Shows
+	// whether the server is already guarding and how far into its block montage it is, so a late SR_EndBlock that ends
+	// a newer block (or a press the Blueprint's gate ignores) can be read from the log.
+	const double RealNow = FPlatformTime::Seconds();
+	const UActorComponent* DS = UGOTACombatantObserver::FindDamageSystem(this);
+	float BlockPos = -1.f;
+	if (const UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+	{
+		for (const FAnimMontageInstance* Inst : Anim->MontageInstances)
+		{
+			if (Inst && Inst->IsActive() && Inst->Montage && Inst->Montage->GetName() == TEXT("Montage_Shield_Block"))
+			{
+				BlockPos = Inst->GetPosition();
+			}
+		}
+	}
+	UE_LOG(LogGOTANetGuard, Log, TEXT("BLOCK RPC %s %s: server IsBlocking=%d, block montage %s, %.2fs since the last SR_StartBlock"), *GetName(),
+		bStart ? TEXT("SR_StartBlock") : TEXT("SR_EndBlock"), GOTANetGuard::ReadBool(DS, TEXT("IsBlocking")) ? 1 : 0,
+		BlockPos >= 0.f ? *FString::Printf(TEXT("at %.2fs"), BlockPos) : TEXT("none"), LastBlockRpcAt > 0.0 ? RealNow - LastBlockRpcAt : -1.0);
+	if (bStart)
+	{
+		LastBlockRpcAt = RealNow;
+	}
+}
+
 AActor* AGOTAPlayerCharacter::ReadActorParam(const UFunction* Function, void* Parms)
 {
 	for (TFieldIterator<FProperty> P(Function); P && P->HasAnyPropertyFlags(CPF_Parm); ++P)
@@ -169,6 +196,15 @@ void AGOTAPlayerCharacter::ProcessEvent(UFunction* Function, void* Parms)
 				UE_LOG(LogGOTANetGuard, Log, TEXT("%s: %s refused (incapacitated)"), *GetName(), *A.ToString());
 				return;
 			}
+		}
+	}
+	if (Function && HasAuthority() && Function->HasAnyFunctionFlags(FUNC_NetServer) && GetWorld() && GetWorld()->IsGameWorld())
+	{
+		static const FName StartBlockRpc(TEXT("SR_StartBlock"));
+		static const FName EndBlockRpc(TEXT("SR_EndBlock"));
+		if (Function->GetFName() == StartBlockRpc || Function->GetFName() == EndBlockRpc)
+		{
+			LogBlockRpc(Function->GetFName() == StartBlockRpc);
 		}
 	}
 	Super::ProcessEvent(Function, Parms);
@@ -317,12 +353,22 @@ void AGOTAPlayerCharacter::Server_DodgePerformed_Implementation()
 	// BP_Player re-arms 1.0 s after a dodge (measured, ayla_dodge_rearm.txt); 0.5 s leaves 0.5 s for network jitter
 	// between two back-to-back dodges (0.9 s left only 0.1 s). The RPC is unreliable, so it is never delivered twice;
 	// this only stops a client sending cues faster than it can dodge. The dodge's gameplay never depends on it.
-	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	if (UGOTACombatantObserver::IsCombatantDefeated(this) || GOTAGAS::IsIncapacitated(this) || Now - LastDodgeCueAt < 0.5)
+	// Measured in monotonic real time, not game time: the engine clamps each frame's game time to 0.4 s, so after a
+	// server hitch (Checkpoint 3.6: 9 frames in 0.75 s) two cues 0.95 s apart counted as less than 0.5 s.
+	const double RealNow = FPlatformTime::Seconds();
+	const double WorldNow = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	const bool bTooSoon = RealNow - LastDodgeCueAt < 0.5;
+	if (UGOTACombatantObserver::IsCombatantDefeated(this) || GOTAGAS::IsIncapacitated(this) || bTooSoon)
 	{
-		UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s: remote dodge not shown (%s)"), *GetName(),
-			UGOTACombatantObserver::IsCombatantDefeated(this) ? TEXT("defeated") : GOTAGAS::IsIncapacitated(this) ? TEXT("incapacitated") : TEXT("too soon"));
+		UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s: remote dodge not shown (%s)%s"), *GetName(),
+			UGOTACombatantObserver::IsCombatantDefeated(this) ? TEXT("defeated") : GOTAGAS::IsIncapacitated(this) ? TEXT("incapacitated") : TEXT("too soon"),
+			bTooSoon ? *FString::Printf(TEXT(" %.2fs real, %.2fs game time since the last"), RealNow - LastDodgeCueAt, WorldNow - LastDodgeCueWorldAt) : TEXT(""));
 		return;
+	}
+	if (LastDodgeCueAt > 0.0)
+	{
+		UE_LOG(LogGOTANetGuard, Log, TEXT("DODGE CUE %s: remote dodge accepted %.2fs real, %.2fs game time since the last"), *GetName(),
+			RealNow - LastDodgeCueAt, WorldNow - LastDodgeCueWorldAt);
 	}
 	PlayDodgeCue(TEXT("server"));
 }
@@ -345,7 +391,8 @@ bool AGOTAPlayerCharacter::PlayDodgeCue(const TCHAR* Why)
 		UE_LOG(LogGOTANetGuard, Warning, TEXT("DODGE CUE %s: cue montage %s"), *GetName(), DodgeCue ? TEXT("has no frame to play on") : TEXT("not loaded"));
 		return false;
 	}
-	LastDodgeCueAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	LastDodgeCueAt = FPlatformTime::Seconds();
+	LastDodgeCueWorldAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	// Its own slot group: an attack or block montage on the frame keeps running (and keeps its hit windows).
 	UAnimMontage* Before = Frame->GetCurrentActiveMontage();
 	Frame->Montage_Play(DodgeCue, 1.f);

@@ -1,0 +1,12 @@
+# Ayla Checkpoint 3.6 follow-up (2026-12-04): remote side of ayla_dodge_hitch_mp_host. Two dodge cues 0.75 s apart,
+# sent directly (as the spam test does). The host stalls one frame for 1 s right after the first: the second must
+# still be shown, because 0.5 s of real time has passed even though the engine counts at most 0.4 s of game time.
+wait 18
+gota.Test.Body
+gota.Net.MontageTrace 30
+wait 10
+gota.Net.LocalCall NotifyDodgePerformed
+wait 0.75
+gota.Net.LocalCall NotifyDodgePerformed
+wait 20
+quit

@@ -76,7 +76,10 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_client.txt"),
              "AylaDominionMP": ("Ayla", "ayla_dominion_mp_client.txt"),
              "AylaKitDuelMP": ("Ayla", "ayla_kit_mp_client.txt"), "AylaKitStoryMP": ("Ayla", "ayla_kit_mp_client.txt"),
-             "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_client.txt")}
+             "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_client.txt"),
+             "AylaDodgeLateEchoMP": ("Ayla", "ayla_dodge_late_mp_client.txt"),
+             "AylaDodgeHitchMP": ("Ayla", "ayla_dodge_hitch_mp_client.txt"),
+             "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -587,10 +590,13 @@ CASES = {
         ("another hero: no Iron Dominion", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_dominion_rules.txt",
          [(r"IronDominion", False), (r"DOMINION", False)]),
     ],
-    "AylaDominionMP": [],
+    "AylaDominionMP": [],  # multiplayer only: each Ayla's dome over the other; remote telegraph, strikes, capture
     "AylaKitDuelMP": [],  # multiplayer only: a remote Ayla's whole kit through her own input (Checkpoint 3.6)
     "AylaKitStoryMP": [],
-    "AylaKitHordeMP": [],  # multiplayer only: each Ayla's dome over the other; remote telegraph, strikes, capture
+    "AylaKitHordeMP": [],
+    "AylaDodgeLateEchoMP": [],  # multiplayer only (Checkpoint 3.6 follow-up): a remote's dodge cue echoed back late
+    "AylaDodgeHitchMP": [],     # multiplayer only: a server hitch between two of a remote's dodge cues
+    "AylaIronHoldDiagMP": [],   # diagnostic only, not certification: the old hold-block helper, with block RPC logs
     "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
@@ -772,9 +778,10 @@ MP_STATUS = {
     "AylaDodgeMP": ("Ayla", "ayla_dodge_mp_host.txt",
                     [(r"DODGE CUE BP_Player\S+ \(server, owner\): AM_GOTA_DodgeCue", 2),
                      (r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2), (r"remote dodge not shown", False),
-                     (r"MTRACE #\d+ \[server\] start AM_GOTA_DodgeCue on \S+ \(authority, player\)", 4)],
+                     (r"MREP send #\d+ AM_GOTA_DodgeCue on BP_Player", 4)],
                     [(r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 2),
-                     (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): already playing, skipped", 2),
+                     (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): played locally at the dodge, skipped", 2),
+                     (r"AM_GOTA_DodgeCue on \S+ \(owner\): played(?! locally)", False),  # the owner never replays its own
                      (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(observer\): played", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
@@ -833,16 +840,51 @@ MP_STATUS = {
                      [(r"ThousandBlades guard form shown \(remote\)", 1),
                       (r"IRON PERIMETER BP_Player\S+ \[client, owner\] 6 charge\(s\)", True), (r"IRON PERIMETER BP_Player\S+ \[client, owner\] 3 charge\(s\)", True),
                       (r"IRON DRAW BP_Player\S+ \[client, owner\] orbit drawn=\d blocked=0 ring drawn=3 blocked=0", True),
-                      (r"IRON DRAW BP_Player\S+ \[client, observer\]", True), (r"blocked=[1-9]", False)]),    "AylaIronMP": ("Ayla", "ayla_iron_mp_host.txt",
-                   [(r"IRON BP_Player\S+ \+[12] \((block|parry) from BP_Player\S+\)", True),
-                    (r"IRON SENSE BP_Player\S+ exposes BP_Player\S+", True), (r"-> [7-9]/6", False)],
+                      (r"IRON DRAW BP_Player\S+ \[client, observer\]", True), (r"blocked=[1-9]", False)]),
+    # 2026-12-04: the host swings when the server sees the remote's guard up; the remote presses block once per block.
+    "AylaIronMP": ("Ayla", "ayla_iron_mp_host.txt",
+                   [(r"NET attack-when-guarded: BP_Player\S+ guarding after", 2), (r"never guarded", False),
+                    (r"TELEM blocked player=\S+ by=BP_Player", 2),
+                    # the swinging host never lands on her (her riposte or reflection on the host is normal play)
+                    (r"(?s)attack-when-guarded: \S+ guarding after [\d.]+s; (\S+) swings.*TELEM hit player=\S+ by=\1 ", False),
+                    (r"IRON BP_Player\S+ \+[12] \((block|parry) from BP_Player\S+\)", 2),
+                    (r"IRON SENSE BP_Player\S+ exposes BP_Player\S+", (1, 2)), (r"-> [7-9]/6", False)],
                    [(r"IRON BP_Player\S+ \[client\] now [1-6]/6", True), (r"IRON SENSE \S+ marks [1-9]", False)]),
+    # Diagnostic only: the original AylaIronMP pair. Its checks only require the block RPC log to be present.
+    "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_host.txt", [(r"BLOCK RPC BP_Player\S+ SR_StartBlock", True)], []),
+    # A remote's dodge cue echoed back after the local cue ended (700 ms added on the client): each dodge shown once on
+    # the owner, both shown on the observer and the server, nothing cut short.
+    "AylaDodgeLateEchoMP": ("Ayla", "ayla_dodge_late_mp_host.txt",
+                            [(r"DODGE CUE BP_Player\S+ \(server, owner\): AM_GOTA_DodgeCue", 2),
+                             (r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2), (r"remote dodge not shown", False),
+                             (r"MREP send #\d+ AM_GOTA_DodgeCue on BP_Player", 4),
+                             (r"MREP end AM_GOTA_DodgeCue on \S+ \[server\] INTERRUPTED", False)],
+                            [(r"NetEmulation\.PktLag 700", True),
+                             (r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 2),
+                             (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): played locally at the dodge, skipped \(local cue already over\)", 2),
+                             (r"AM_GOTA_DodgeCue on \S+ \(owner\): played(?! locally)", False),
+                             (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
+                             (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(observer\): played", 2),
+                             (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2)]),
+    # A 1 s server frame right after a remote's first dodge cue; its second, sent 0.75 s later, is still shown. The
+    # accepted line shows the game time the old rule measured (clamped below 0.5 s) beside the real time.
+    "AylaDodgeHitchMP": ("Ayla", "ayla_dodge_hitch_mp_host.txt",
+                         [(r"NET hitch: one 1\.\d\ds frame after BP_Player", 1),
+                          (r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2), (r"remote dodge not shown", False),
+                          (r"remote dodge accepted (0\.[5-9]\d|[1-9]\.\d\d)s real, 0\.[0-4]\ds game time since the last", 1),
+                          # the server plays both (the trace polls per frame and cannot split two cues meeting in one frame)
+                          (r"MREP send #\d+ AM_GOTA_DodgeCue on BP_Player", 2), (r"MREP end AM_GOTA_DodgeCue on \S+ \[server\](?! INTERRUPTED)", 2),
+                          (r"MREP end AM_GOTA_DodgeCue on \S+ \[server\] INTERRUPTED", False)],
+                         [(r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 2),
+                          (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): played locally at the dodge, skipped", 2),
+                          (r"AM_GOTA_DodgeCue on \S+ \(owner\): played(?! locally)", False)]),
     "AylaDodgeSpamMP": ("Ayla", "ayla_dodge_spam_mp_host.txt",
                         [(r"DODGE CUE BP_Player\S+ \(server, not owner\): AM_GOTA_DodgeCue", 2),
                          (r"DODGE CUE BP_Player\S+: remote dodge not shown \(too soon\)", 1),
-                         (r"MTRACE #\d+ \[server\] start AM_GOTA_DodgeCue on \S+ \(authority, player\)", 2)],
+                         (r"MREP send #\d+ AM_GOTA_DodgeCue on BP_Player", 2)],
                         [(r"DODGE CUE BP_Player\S+ \(local, owner\): AM_GOTA_DodgeCue", 3),
-                         (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): already playing, skipped", 2),
+                         (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(owner\): played locally at the dodge, skipped", 2),
+                     (r"AM_GOTA_DodgeCue on \S+ \(owner\): played(?! locally)", False),  # the owner never replays its own
                          (r"MREP #\d+ AM_GOTA_DodgeCue on \S+ \(observer\)", False)]),
     "BossColdMP": ("Drakon", "boss_cold_mp_host.txt",
                    [(r"(?s)BOSS holds its attack until.*BOSS attack assets ready on BP_Boss\S+ \(authority\).*Boss attack MoltenBoulder", True),

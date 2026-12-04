@@ -77,14 +77,21 @@ protected:
 	void Server_DodgePerformed();
 	/** Plays the dodge cue if this hero's body maps it. Why: "local", "server" (for the log). */
 	bool PlayDodgeCue(const TCHAR* Why);
-	/** Server: the last accepted dodge cue (rate limit: BP_Player re-arms its dodge 1 s after the last one). */
-	double LastDodgeCueAt = -100.0;
+	/** Server: the last accepted dodge cue, in FPlatformTime::Seconds (monotonic real time; rate limit: BP_Player re-arms
+	 *  its dodge 1 s after the last one). 0 = none yet. */
+	double LastDodgeCueAt = 0.0;
+	/** The same moment in game time, for the log only. */
+	double LastDodgeCueWorldAt = 0.0;
+	/** Server, diagnostic: when this pawn's last SR_StartBlock arrived (real time). */
+	double LastBlockRpcAt = 0.0;
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> DodgeCue;
 
 	/** False = drop the call. Only consulted on the server for SR_* functions. */
 	bool ValidateServerRPC(const UFunction* Function, void* Parms);
 	bool IsDefendingNow() const;
+	/** Server, diagnostic log of a remote owner's SR_StartBlock / SR_EndBlock as it arrives. */
+	void LogBlockRpc(bool bStart);
 	static AActor* ReadActorParam(const UFunction* Function, void* Parms);
 	/** Backup if a global dilation slips through between ticks. */
 	void NeutralizeUnsafeGlobalSlowMo();

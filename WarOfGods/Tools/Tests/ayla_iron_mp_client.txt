@@ -1,7 +1,25 @@
 # Remote side of ayla_iron_mp_host: guard through the host's two attacks.
+# 2026-12-04 (Checkpoint 3.6): one StartBlock per press, as her real input does (a right-mouse press calls StartBlock
+# once; a block lasts 1.38 s), a press every 2.5 s. The old `gota.Net.Hold block` re-pressed every 0.3 s during a
+# block, which no player input does continuously; under latency those presses met the client's own late SR_EndBlock
+# and the guard dropped (see ayla_iron_hold_diag_*). The host now swings once the server sees her guard up.
 wait 18
 gota.Test.Body
 wait 4
-gota.Net.Hold block 20
-wait 30
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 2.5
+gota.Net.LocalCall StartBlock
+wait 20
 quit

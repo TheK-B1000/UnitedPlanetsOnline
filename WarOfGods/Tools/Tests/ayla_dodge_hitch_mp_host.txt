@@ -1,0 +1,9 @@
+# Ayla Checkpoint 3.6 follow-up (2026-12-04): host side of ayla_dodge_hitch_mp_client. One deliberate 1 s server
+# frame right after the client's first dodge cue starts here (the hitch that failed AylaDodgeSpamMP once).
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 10
+gota.Net.MontageTrace 40
+gota.Net.HitchOnCue 1.0 60
+wait 45
+quit

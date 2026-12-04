@@ -491,3 +491,46 @@ The first-pass failures, as they happened:
 - **AylaIronMP (latency and loss): reproduced on rerun; shared block handling, not Ayla's kit.** The test holds block with a helper that re-presses StartBlock every 0.3 s. Without lag the server ignores those presses during an active block. With lag, the server restarted her block montage every 0.3 to 0.6 s, and both host swings landed shortly after a restart (in the first pass, after two block starts in the same server frame). No block was recorded, so (correctly) no iron was paid. BP_Player's block (StartBlock, Montage_Shield_Block, IsBlocking) is shared by every hero. A real press starts one block, so a player is affected only when presses arrive close together under lag. Not fixed here; the Blueprint was not changed. Why a restart drops the guard was not confirmed in the Blueprint.
 
 Test changes from this checkpoint: `ayla_blades_mp_client.txt` (presses on its own pawn) and the AylaDominionMP checks in the runner. No gameplay source or asset changed.
+
+### Checkpoint 6 follow-up: the network findings closed (2026-12-04)
+
+Approved: (1) an owner never replays the server's copy of its own dodge cue; (2) the server's 0.5 s dodge-display limit in monotonic real time; (3) find out whether AylaIronMP's guard loss is a test artifact or a shared block defect, without changing block mechanics.
+
+Code (game code, verified in package `AYLA_CP36NET_2d54033_9a2c7e569b03`; the committed diff matches the stamp's hash `9a2c7e569b03`):
+
+- `UGOTAMontageReplicator::Multicast_PlayMontage`: on the owning client, the dodge cue from the server is skipped ("played locally at the dodge, skipped"); its machine always plays it at the dodge. Observers still play it. Diagnostic: the server logs when a dodge cue ends and whether it was cut short.
+- `AGOTAPlayerCharacter::Server_DodgePerformed`: the limit uses `FPlatformTime::Seconds()`. Duplicate suppression is unchanged (0.5 s); the dodge's gameplay is untouched (the cue is presentation only). The log shows real and game time for each accepted or refused cue.
+- `AGOTAPlayerCharacter::ProcessEvent`: a diagnostic log of each remote `SR_StartBlock` / `SR_EndBlock` as the server receives it (guard state, position in its block montage). No behaviour change.
+- Test commands: `gota.Net.HitchOnCue` (one long server frame right after a remote dodge cue) and `gota.Net.AttackWhenGuarded` (the host swings when the remote's guard rises on the server).
+
+New cases: AylaDodgeLateEchoMP (the client adds 700 ms to everything it sends after watching the host's two dodges, so every echo of its own two back-to-back dodges returns after the local cue has ended) and AylaDodgeHitchMP (a 1 s server frame between two cues 0.75 s apart).
+
+| Run | Package | Scope | Result |
+|---|---|---|---|
+| First pass, no emulation (`cp36net_pkg`) | `..._8f49e3df13f0` | AylaDodgeMP, AylaDodgeSpamMP, AylaDodgeLateEchoMP, AylaDodgeHitchMP, AylaIronMP, CombatVis (an existing hero, UPA Warden, for the shared montage replicator) | **4 passed, 2 failed** (AylaDodgeHitchMP, AylaIronMP) |
+| First pass, client 120 +/- 30 ms and 5% loss, host 60 ms and 3% loss (`cp36net_lag`) | same | AylaDodgeMP, AylaDodgeLateEchoMP, AylaIronMP | 3 passed |
+| Diagnostic, not certification (`cp36net_diag`) | same | the original AylaIronMP pair under the same latency | ran; evidence below |
+| Final package, no emulation (`cp36net2_pkg`) | `..._9a2c7e569b03` (only `AttackWhenGuarded` changed) | the same six | **4 passed, 2 failed** (AylaDodgeSpamMP, AylaIronMP: check faults, below) |
+| Final package, latency and loss (`cp36net2_lag`) | same | the same three | 3 passed |
+| Final package, rerun (`cp36net2_rr1`) | same | AylaDodgeSpamMP, AylaIronMP with the corrected checks | 2 passed |
+
+AylaDodgeSpamMP and AylaDodgeHitchMP were not run with emulation: both send unreliable cues at exact spacing, which random loss and jitter would change.
+
+Failures, as they happened (none was a defect in the fixes):
+
+- AylaDodgeHitchMP (first package): the server played both cues, but the trace showed one start. The first cue ended and the second began in the same frame, and the trace polls per frame by montage asset. The check now counts the server's sends and ends.
+- AylaIronMP (first package): `AttackWhenGuarded` fired on a guard already 1.1 s into its 1.38 s block, which ended before the swing landed. It now waits for the guard to rise (second package).
+- AylaDodgeSpamMP (final package): the server played both accepted cues, but its first ran 1.59 s on the host, so the second restarted it (interrupted, correctly) and the trace saw no new start. The same long server-side duration is in the 9ada593 first pass (0.97 s), so it predates these changes. The check now counts the server's sends.
+- AylaIronMP (final package): both swings were blocked and paid iron. The check forbade any hit, and the remote's riposte on the host (5.0 and 0.8) is normal play. It now forbids only the swinging host's hits on her.
+
+What the runs show:
+
+- Late echo: with 700 ms added, both of the owner's echoes arrived after her local cue had ended and were skipped; she showed each dodge once; the host showed both (server sends, nothing cut short); her screen played the host's two dodges as an observer. Same result under 120 ms + 5% loss.
+- Hitch: after the 1.00 s server frame, the second cue arrived 1.02 s real but **0.01 s game time** after the first (final package: 1.37 s real, 0.02 s game). The old rule would have refused it; it was shown. Without a hitch, the 0.2 s duplicate is still refused (0.22 s real, 0.22 s game).
+- Existing hero: CombatVis (UPA Warden host, attacks, guards and hits on both screens) passed on both packages.
+
+AylaIronMP guard loss: **a test artifact**, with a narrow shared quirk underneath. Evidence (`cp36net_diag`): the old helper `gota.Net.Hold block` calls StartBlock every 0.3 s for the whole hold. Her real input calls it once per press, and BP_Player's block ignores a press while guarding (a DoOnce in MC_StartBlock, reset by MC_EndBlock). Under latency the client's block runs one trip behind the server's. A re-press reaches the server after its block has ended, starts a new one, and the client's own end of the previous block (`SR_EndBlock`, sent when its montage finishes) then arrives and ends the new block: the server log shows `SR_EndBlock` arriving 0.00 to 0.31 s into a newer block with IsBlocking=1, repeatedly, and both swings landed in those gaps. With one press per block (the corrected test), no `SR_EndBlock` ever arrived during a server block, with or without latency, and every guarded swing was blocked.
+
+The quirk for a real player: a second block press in the last round trip of her own block gets a server block that is cancelled about one trip later. Without latency the same press is ignored, so the outcome (no guard after the first block ends) is the same; the difference is a brief guard and block animation seen on the server and by observers. Possible fix (not made, shared by every hero): the server ignores an `SR_EndBlock` that arrives sooner after the current block began than the connection's round trip plus a margin (the client cannot yet have played that block); or the block events carry a block number and the server ignores an end for an older block.
+
+Test changes: AylaIronMP (one StartBlock per press every 2.5 s; the host swings when the guard rises); the dodge checks for the new owner message and the server's sends; the original pair kept as `ayla_iron_hold_diag_*` (diagnostic only).

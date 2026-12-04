@@ -79,6 +79,8 @@ private:
 	UAnimInstance* GetAnimInstance() const;
 	void Rebind();
 	bool ShouldReplicate(const UAnimMontage* Montage) const;
+	/** AGOTAPlayerCharacter's dodge cue (an owner always plays its own at the dodge, so it never replays the server's copy). */
+	static bool IsDodgeCue(const UAnimMontage* Montage);
 
 	/** Server: the owner's Blueprint Stance, for clients whose own copy missed the stance multicast (-1 = none). */
 	UPROPERTY(ReplicatedUsing = OnRep_MirroredStance)
