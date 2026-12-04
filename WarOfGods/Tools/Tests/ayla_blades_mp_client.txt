@@ -1,8 +1,10 @@
 # Remote side of ayla_blades_mp_host: a Volley through its own input path, then one block press and a Perimeter.
+# 2026-12-04 (3.6): presses use "-1 <slot>" (this machine's own pawn). A bare index is a player index, and in the
+# packaged client index 0 was the host's pawn, so the presses went to the wrong fighter.
 wait 18
 gota.Test.Body
 wait 8
-gota.Net.Ability 0
+gota.Net.Ability -1 0
 wait 2
 gota.Iron.Dump
 wait 8
@@ -10,7 +12,7 @@ gota.Net.LocalCall MeleeStance
 wait 0.5
 gota.Net.LocalCall StartBlock
 wait 0.2
-gota.Net.Ability 0
+gota.Net.Ability -1 0
 wait 2.5
 gota.Iron.Dump
 wait 30

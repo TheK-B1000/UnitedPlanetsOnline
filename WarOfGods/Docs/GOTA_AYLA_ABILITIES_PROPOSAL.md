@@ -464,4 +464,30 @@ What the runs show:
 - Horde, with the wave attacking: four enemies inside struck each second, she is refilled, Living Arsenal free with a 2.5 s cooldown, the dome ends on time. Story: refused without momentum, then cast, armed, refilled, ends on time, and refused by its cooldown. Another hero: no Iron Dominion.
 - Multiplayer: the host's dome over the remote Ayla: the remote's screen shows the threat warning (`threat=1`), the telegraph shards and shell, the active dome and every strike; its HUD shows Slowed and Vulnerable. The remote's own dome through its own input: the server places it, strikes the host, makes the remote's Thousand Blades free, and tears apart the host's projectile.
 
-Not yet verified: packaged builds and network latency (checkpoint 6).
+Packaged and network-latency results: see Checkpoint 6 below.
+
+### Checkpoint 6: packaged multiplayer certification of the whole kit (2026-12-04)
+
+Package `B:\Unreal\GOTA_Builds\AYLA_CP3_9ada593` (a new folder; no earlier package touched), built once from the clean tree: game code 9ada593, HEAD 5e212de (test tooling only), stamp in `GOTA_REVISION.txt`. Build successful. No gameplay source changed during or after packaging. Machine idle throughout (GPU 0%, CPU at most 21%, no waiting).
+
+New cases (5e212de): AylaKitDuelMP, AylaKitStoryMP, AylaKitHordeMP. A remote Ayla uses her whole kit through her own input: Stand Dodge, a guarded Thousand Blades (Perimeter), a guarded Living Arsenal (Shield), Cybernetic Overdrive and its Burnout, Iron Dominion, and a free Thousand Blades inside it. The server's decisions are checked on the host; her own screen (perimeter, preview, chips, dome telegraph and shell) is checked on the client. The runner can now add network emulation to both processes (`GOTA_MP_HOST_EXEC`, `GOTA_MP_CLIENT_EXEC`).
+
+| Run | Scope | Result |
+|---|---|---|
+| First pass, no emulation (`cp36_pkg`) | every Ayla group, single-player and multiplayer, including the three kit cases (41) | **38 passed, 3 failed** (AylaDodgeSpamMP, AylaDominionMP, AylaBladesMP), 0 inconclusive, 0 deferred |
+| First pass, latency and loss (`cp36_pkg_lag`): client 120 +/- 30 ms and 5% loss, host 60 ms and 3% loss | every Ayla multiplayer case and the three kit cases (11) | **7 passed, 4 failed** (AylaDodgeMP, AylaDominionMP, AylaBladesMP, AylaIronMP), 0 inconclusive, 0 deferred |
+| Rerun 1, no emulation (`cp36_rr1`) | AylaBladesMP, AylaDominionMP after the test fixes | 2 passed |
+| Rerun 1, latency and loss (`cp36_rr1_lag`) | the same two, plus one repeat of AylaDodgeMP and AylaIronMP | 3 passed, **AylaIronMP failed again** |
+| Rerun 1, no emulation (`cp36_rr1_spam`) | AylaDodgeSpamMP | 1 passed |
+
+All three kit cases passed on their first pass, both with and without emulation. AylaDodgeSpamMP was not run with emulation: it checks the server's 0.5 s limit on showing a remote dodge, and jitter would change what it measures.
+
+The first-pass failures, as they happened:
+
+- **AylaBladesMP (both runs): test fault.** Its 3.2 client script pressed `gota.Net.Ability 0`. A bare number is a player index. In the packaged client, index 0 was the host's pawn, so both presses went to the wrong fighter and nothing was cast. Every other client script already used `-1 <slot>` (this machine's own pawn); this one now does too.
+- **AylaDominionMP (both runs): check fault.** Its checks named the casters `BP_Player_C_0` and `BP_Player_C_1`, the editor's object names. Packaged names differ (`BP_Player_C_2147482287`). Both casts, the remote's free Thousand Blades and the capture of the host's projectile all happened in both runs. The checks now count the casts (two; the host script presses once, so the second is the remote's input) without naming the casters.
+- **AylaDodgeSpamMP (no emulation): intermittent, host hitch.** The server rejected the third cue (sent 0.75 s after the first) as "too soon". The host logged 9 frames in that 0.75 s, after 14 in the 0.2 s before it. The limit measures world time, which the engine clamps per frame, so about 0.95 s of real time counted as less than 0.5 s. It passed on rerun. Presentation only: the host misses one remote dodge animation; gameplay is unaffected. Possible fix (not made): measure the limit in real time.
+- **AylaDodgeMP (latency and loss): intermittent, a real presentation effect.** Her second dodge cue reached the server about 0.69 s late. The server's echo then arrived at her own client after her local dodge had finished, so "already playing, skipped" did not apply, and **she saw the dodge play twice**. The server also did not keep the late montage playing for the host to see. It passed on rerun. Presentation only: the dodge's protection does not depend on the cue. Possible fix (not made): the owner never replays the dodge-cue echo, since it always plays it locally first.
+- **AylaIronMP (latency and loss): reproduced on rerun; shared block handling, not Ayla's kit.** The test holds block with a helper that re-presses StartBlock every 0.3 s. Without lag the server ignores those presses during an active block. With lag, the server restarted her block montage every 0.3 to 0.6 s, and both host swings landed shortly after a restart (in the first pass, after two block starts in the same server frame). No block was recorded, so (correctly) no iron was paid. BP_Player's block (StartBlock, Montage_Shield_Block, IsBlocking) is shared by every hero. A real press starts one block, so a player is affected only when presses arrive close together under lag. Not fixed here; the Blueprint was not changed. Why a restart drops the guard was not confirmed in the Blueprint.
+
+Test changes from this checkpoint: `ayla_blades_mp_client.txt` (presses on its own pawn) and the AylaDominionMP checks in the runner. No gameplay source or asset changed.

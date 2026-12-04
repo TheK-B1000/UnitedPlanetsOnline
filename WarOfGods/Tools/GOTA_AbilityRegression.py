@@ -783,12 +783,14 @@ MP_STATUS = {
     "AylaKitStoryMP": ("Ayla", "ayla_kit_mp_host.txt", KIT_HOST, KIT_CLIENT),
     "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_host.txt", KIT_HOST, KIT_CLIENT),
     "AylaDominionMP": ("Ayla", "ayla_dominion_mp_host.txt",
-                       [(r"BP_Player_C_0: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),
-                        (r"BP_Player_C_1: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),  # the remote's, by its own input
+                        # Object names differ between editor (BP_Player_C_0) and packaged builds (BP_Player_C_2147482287), so the
+                        # casters are not named: the host script presses Iron Dominion once and Thousand Blades never, so the
+                        # second cast and the free volley can only be the remote's own input.
+                       [(r"BP_Player\S+: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 2),
                         (PLACED_DOMINION, 2), (r"DOMINION BP_Player\S+: BP_Player\S+ enters", 2),
                         (r"DOMINION BP_Player\S+ strike \d: 1 inside, 1 landed", (10, 12)),
-                        (r"BP_Player_C_1: ThousandBlades free inside Iron Dominion \(6 fragment\(s\), none spent\)", 1),
-                        (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+", 1), (r"tears apart TestPower from BP_Player_C_0", 1),
+                        (r"BP_Player\S+: ThousandBlades free inside Iron Dominion \(6 fragment\(s\), none spent\)", 1),
+                        (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+", 1), (r"tears apart TestPower from BP_Player\S+", 1),
                         (r"PROJECTILE TestPower hit", False),
                         (r"dome ended \(duration\): 2 dome status\(es\) removed", 2), (r"DOMINION \S+ ended \(duration\): 6 strike", 2),
                         (r"blocked=[1-9]", False)],
