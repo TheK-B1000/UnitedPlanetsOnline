@@ -496,7 +496,22 @@ void AGOTAProjectile::UpdateGroundMarks()
 	}
 	const FVector Here = GetActorLocation();
 	const FVector Dir = FVector(Velocity).GetSafeNormal();
-	const float Left = FVector::DotProduct(LaneEnd - Here, Dir);
+	float Left = FVector::DotProduct(LaneEnd - Here, Dir);
+	// Iron Dominion destroys it at the dome's edge: the lane ends there (and the mark goes once it gets there), so the
+	// warning never runs on through the dome to fighters the dome protects.
+	float Stop = 0.f;
+	const AGOTAEffectZone* Stopper = nullptr;
+	const bool bStops = !Dir.IsNearlyZero() && Left > 0.f && FindLaneStop(Here, Dir, Left, Stop, Stopper);
+	if (bStops)
+	{
+		if (!bLaneStopLogged)
+		{
+			bLaneStopLogged = true;
+			UE_LOG(LogGOTADelivery, Log, TEXT("PROJECTILE LANE %s stops at %s %.0f ahead (its path ran %.0f)"), *ShownLabel.ToString(),
+				*GetNameSafe(Stopper), Stop, Left);
+		}
+		Left = Stop;
+	}
 	if (Lane)
 	{
 		Lane->SetVisibility(Left > 60.f);
@@ -507,8 +522,29 @@ void AGOTAProjectile::UpdateGroundMarks()
 	}
 	if (Mark)
 	{
-		PlaceOnGround(Mark, Here, Dir, CollisionRadius + 25.f, CollisionRadius + 25.f);
+		const bool bShowMark = !bStops || Stop > 1.f;
+		Mark->SetVisibility(bShowMark);
+		if (bShowMark)
+		{
+			PlaceOnGround(Mark, Here, Dir, CollisionRadius + 25.f, CollisionRadius + 25.f);
+		}
 	}
+}
+
+bool AGOTAProjectile::FindLaneStop(const FVector& Here, const FVector& Dir, float Length, float& OutAlong, const AGOTAEffectZone*& OutZone) const
+{
+	OutZone = nullptr;
+	OutAlong = Length;
+	for (TActorIterator<AGOTAEffectZone> It(GetWorld()); It; ++It)
+	{
+		float Along = 0.f;
+		if (It->StopsLaneAlong(this, Here, Dir, Length, Along) && Along < OutAlong)
+		{
+			OutAlong = FMath::Max(Along, 0.f);
+			OutZone = *It;
+		}
+	}
+	return OutZone != nullptr;
 }
 
 void AGOTAProjectile::StopAt(const FVector& Location)

@@ -14,6 +14,7 @@
 
 class UParticleSystem;
 class UDecalComponent;
+class AGOTAEffectZone;
 
 /** What a delivery does to each target it reaches. Data only, shared by heroes, enemies and tests. */
 USTRUCT(BlueprintType)
@@ -113,10 +114,13 @@ protected:
 private:
 	/** F3: the hostile projectile's path on the ground, shrinking as it flies, and a mark under it. Local only. */
 	void UpdateGroundMarks();
+	/** Drawing: the nearest point within Length ahead of Here where a zone will end this projectile (Iron Dominion). */
+	bool FindLaneStop(const FVector& Here, const FVector& Dir, float Length, float& OutAlong, const AGOTAEffectZone*& OutZone) const;
 
 	UPROPERTY(Transient) TObjectPtr<UDecalComponent> Lane;
 	UPROPERTY(Transient) TObjectPtr<UDecalComponent> Mark;
 	FVector LaneEnd = FVector::ZeroVector;
+	bool bLaneStopLogged = false;
 
 	float Travelled = 0.f;
 	/** Fighters who perfect-dodged this projectile: it flies on through them. */
@@ -159,6 +163,11 @@ public:
 	virtual bool CaptureAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const { return false; }
 	/** Server: this zone destroyed Projectile at At (the projectile expires itself). */
 	virtual void OnCaptured(AGOTAProjectile* Projectile, const FVector& At) {}
+	/**
+	 * Drawing, every screen: will this zone end Projectile on From + Dir * [0, Length], as far as this screen can tell?
+	 * Its warning lane stops there instead of running on through (Iron Dominion). The base zone never does.
+	 */
+	virtual bool StopsLaneAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const { return false; }
 
 protected:
 	virtual void BeginPlay() override;

@@ -6,6 +6,7 @@
 #include "Abilities/GAS/GOTAStatusEffects.h"
 #include "Abilities/GOTAHeroAbilityComponent.h"
 #include "Abilities/GOTAIronFragmentComponent.h"
+#include "Arenas/Duel/DuelGameState.h"
 #include "Bosses/GOTABossComponent.h"
 #include "Combat/GOTACombatantObserver.h"
 #include "Components/StaticMeshComponent.h"
@@ -44,6 +45,7 @@ void AGOTAIronDominionZone::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>
 	DOREPLIFETIME_CONDITION(AGOTAIronDominionZone, ShellMaterial, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AGOTAIronDominionZone, ShardMesh, COND_InitialOnly);
 	DOREPLIFETIME_CONDITION(AGOTAIronDominionZone, ShardMaterial, COND_InitialOnly);
+	DOREPLIFETIME_CONDITION(AGOTAIronDominionZone, bShowsCapture, COND_InitialOnly);
 }
 
 // ============================================================================ server: rules
@@ -55,6 +57,7 @@ void AGOTAIronDominionZone::ConfigureDominion(const FGOTADominionRules& InRules)
 		return;
 	}
 	Rules = InRules;
+	bShowsCapture = Rules.bCapturesProjectiles;
 	const double Now = GetWorld()->GetTimeSeconds();
 	UE_LOG(LogGOTADominion, Log, TEXT("DOMINION %s placed: radius %.0f, arms in %.1fs, active %.1fs; strike %.1f every %.1fs (boss x%.2f); slow x%.2f (boss x%.2f), exposed x%.2f (boss x%.2f); captures projectiles=%d"),
 		*GetNameSafe(GetCaster()), Radius, ArmDelay, EndTime - Now - ArmDelay, Payload.Damage, Interval, Rules.BossDamageScale, Rules.Slow, Rules.SlowBoss,
@@ -272,6 +275,35 @@ bool AGOTAIronDominionZone::CaptureAlong(const AGOTAProjectile* Projectile, cons
 	{
 		return false;
 	}
+	return EdgeAlong(Start, Dir, Length, OutAlong);
+}
+
+bool AGOTAIronDominionZone::StopsLaneAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const
+{
+	if (HasAuthority())
+	{
+		return CaptureAlong(Projectile, From, Dir, Length, OutAlong); // the listen server's own screen: the real rule
+	}
+	// A client knows neither the rules nor the teams: the dome shown active, its capture flag, and the sides as
+	// AGOTAEffectDelivery::ThreatensLocalViewer reads them (enemies oppose players; players oppose only in a Duel).
+	if (!bShownActive || !bShowsCapture || !Projectile)
+	{
+		return false;
+	}
+	const APawn* Caster = Cast<APawn>(GetOwner());
+	const APawn* Shooter = Cast<APawn>(Projectile->GetOwner());
+	if (!Caster || !Shooter || Shooter == Caster)
+	{
+		return false;
+	}
+	const bool bCasterPlayer = Caster->IsPlayerControlled();
+	const bool bShooterPlayer = Shooter->IsPlayerControlled();
+	const bool bOpposed = bCasterPlayer != bShooterPlayer || (bCasterPlayer && GetWorld()->GetGameState<ADuelGameState>() != nullptr);
+	return bOpposed && EdgeAlong(From, Dir, Length, OutAlong);
+}
+
+bool AGOTAIronDominionZone::EdgeAlong(const FVector& Start, const FVector& Dir, float Length, float& OutAlong) const
+{
 	const FVector C = GetActorLocation();
 	auto InBand = [&C](const FVector& At) { return FMath::Abs(At.Z - C.Z) <= HeightBand; };
 	const FVector2D Rel(Start.X - C.X, Start.Y - C.Y);

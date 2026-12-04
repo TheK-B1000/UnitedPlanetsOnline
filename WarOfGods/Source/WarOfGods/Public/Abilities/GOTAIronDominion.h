@@ -61,6 +61,10 @@ public:
 
 	virtual bool CaptureAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const override;
 	virtual void OnCaptured(AGOTAProjectile* Projectile, const FVector& At) override;
+	virtual bool StopsLaneAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const override;
+
+	/** Drawing (every screen, sent once): this dome destroys hostile projectiles (its warning lanes stop at the edge). */
+	UPROPERTY(Replicated) bool bShowsCapture = false;
 
 	/** Drawing (every screen, sent once): the shell and the fragments that ring the dome. Preloaded with the ability set. */
 	UPROPERTY(Replicated) TObjectPtr<UStaticMesh> ShellMesh;
@@ -97,6 +101,8 @@ private:
 	void ReleaseLease(APawn* P, const TCHAR* Why);
 	void RefillCaster(const TCHAR* Why);
 	APawn* GetCaster() const { return Cast<APawn>(Source.Get()); }
+	/** Where a step Start + Dir * [0, Length] first meets the dome (0 if it starts inside), if it does. */
+	bool EdgeAlong(const FVector& Start, const FVector& Dir, float Length, float& OutAlong) const;
 
 	FGOTADominionRules Rules;
 	TMap<TWeakObjectPtr<APawn>, FInside> Inside;

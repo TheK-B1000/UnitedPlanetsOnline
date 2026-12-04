@@ -82,6 +82,7 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_client.txt"),
              "AylaCueSpamDiagMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
              "AylaCueDodgeDiagMP": ("Ayla", "ayla_dodge_mp_client.txt"),
+             "AylaDominionLaneMP": ("Ayla", "ayla_dominion_lane_mp_client.txt"),
              "AylaCueStallDiagMP": ("Ayla", "ayla_cuewatch_stall_diag_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
@@ -603,6 +604,7 @@ CASES = {
     "AylaCueSpamDiagMP": [],    # diagnostic only: per-frame dodge-cue state on the host (spam pattern)
     "AylaCueDodgeDiagMP": [],   # diagnostic only: per-frame dodge-cue state on the host (real dodges)
     "AylaCueStallDiagMP": [],   # diagnostic only: per-frame dodge-cue state on the host while the dodging client hitches
+    "AylaDominionLaneMP": [],   # multiplayer only: a hostile projectile's warning lane ends at her armed dome's edge
     "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
@@ -858,7 +860,17 @@ MP_STATUS = {
                    [(r"IRON BP_Player\S+ \[client\] now [1-6]/6", True), (r"IRON SENSE \S+ marks [1-9]", False)]),
     # Diagnostic only: the original AylaIronMP pair. Its checks only require the block RPC log to be present.
     "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_host.txt", [(r"BLOCK RPC BP_Player\S+ SR_StartBlock", True)], []),
-    "AylaCueSpamDiagMP": ("Ayla", "ayla_cuewatch_spam_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
+    # Ayla polish (2026-12-04): the remote's dome, 11 m from the host. The host fires three projectiles at her: one before
+    # the dome (full lane, it hits), two into the armed dome from outside (each torn apart about 320 cm out, at the edge).
+    # Her screen: three lanes; exactly the two dome ones stop at the dome, about 320 cm ahead. The host's own projectiles
+    # never draw a lane on its screen.
+    "AylaDominionLaneMP": ("Ayla", "ayla_dominion_lane_mp_host.txt",
+                           [(PLACED_DOMINION, 1), (r"PROJECTILE TestPower hit BP_Player\S+ after", 1),
+                            (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+ after (2[6-9]\d|3[0-5]\d)\s", 2),
+                            (r"PROJECTILE MARK", False), (r"PROJECTILE LANE", False)],
+                           [(r"PROJECTILE MARK TestPower threat=1 lane=", 3),
+                            (r"PROJECTILE LANE TestPower stops at GOTAIronDominionZone_\d+ (2[4-9]\d|3[0-5]\d) ahead", 2),
+                            (r"PROJECTILE LANE", 2), (r"DELIVERY client impact", (3, 4))]),    "AylaCueSpamDiagMP": ("Ayla", "ayla_cuewatch_spam_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
     "AylaCueDodgeDiagMP": ("Ayla", "ayla_cuewatch_dodge_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
     "AylaCueStallDiagMP": ("Ayla", "ayla_cuewatch_dodge_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
     # A remote's dodge cue echoed back after the local cue ended (700 ms added on the client): each dodge shown once on

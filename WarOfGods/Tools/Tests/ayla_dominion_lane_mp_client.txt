@@ -1,0 +1,6 @@
+# Remote side of ayla_dominion_lane_mp_host: watches the host's projectile lanes; casts Iron Dominion over herself at 32 s
+# through her own input (armed about 1.4 s later) so the host's last two projectiles meet the armed dome from outside.
+wait 32
+gota.Net.Ability -1 3
+wait 25
+quit

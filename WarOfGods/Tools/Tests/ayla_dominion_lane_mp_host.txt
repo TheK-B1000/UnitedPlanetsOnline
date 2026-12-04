@@ -1,0 +1,21 @@
+# Ayla polish (2026-12-04), host side, both Ayla: the projectile warning lane and Iron Dominion. The remote stands 11 m
+# away. A first projectile with no dome (its lane runs its full length on the remote's screen and it hits her), then the
+# remote casts Iron Dominion over herself and two projectiles fly into it from outside: on her screen each lane must end
+# at the dome's edge, where the server tears it apart, and never run on through the dome.
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.AI off
+gota.Iron.Regen off
+gota.Ability.Place 1100
+gota.Duel.Momentum 1 100
+wait 8
+gota.Ability.Projectile 0 Fire 10
+wait 7
+gota.Ability.Projectile 0 Fire 10
+wait 2
+gota.Ability.Projectile 0 Fire 10
+wait 1
+gota.Ability.Dump
+wait 12
+quit
