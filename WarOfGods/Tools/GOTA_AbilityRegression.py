@@ -79,7 +79,10 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaKitHordeMP": ("Ayla", "ayla_kit_mp_client.txt"),
              "AylaDodgeLateEchoMP": ("Ayla", "ayla_dodge_late_mp_client.txt"),
              "AylaDodgeHitchMP": ("Ayla", "ayla_dodge_hitch_mp_client.txt"),
-             "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_client.txt")}
+             "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_client.txt"),
+             "AylaCueSpamDiagMP": ("Ayla", "ayla_dodge_spam_mp_client.txt"),
+             "AylaCueDodgeDiagMP": ("Ayla", "ayla_dodge_mp_client.txt"),
+             "AylaCueStallDiagMP": ("Ayla", "ayla_cuewatch_stall_diag_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -597,6 +600,9 @@ CASES = {
     "AylaDodgeLateEchoMP": [],  # multiplayer only (Checkpoint 3.6 follow-up): a remote's dodge cue echoed back late
     "AylaDodgeHitchMP": [],     # multiplayer only: a server hitch between two of a remote's dodge cues
     "AylaIronHoldDiagMP": [],   # diagnostic only, not certification: the old hold-block helper, with block RPC logs
+    "AylaCueSpamDiagMP": [],    # diagnostic only: per-frame dodge-cue state on the host (spam pattern)
+    "AylaCueDodgeDiagMP": [],   # diagnostic only: per-frame dodge-cue state on the host (real dodges)
+    "AylaCueStallDiagMP": [],   # diagnostic only: per-frame dodge-cue state on the host while the dodging client hitches
     "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
@@ -852,6 +858,9 @@ MP_STATUS = {
                    [(r"IRON BP_Player\S+ \[client\] now [1-6]/6", True), (r"IRON SENSE \S+ marks [1-9]", False)]),
     # Diagnostic only: the original AylaIronMP pair. Its checks only require the block RPC log to be present.
     "AylaIronHoldDiagMP": ("Ayla", "ayla_iron_hold_diag_host.txt", [(r"BLOCK RPC BP_Player\S+ SR_StartBlock", True)], []),
+    "AylaCueSpamDiagMP": ("Ayla", "ayla_cuewatch_spam_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
+    "AylaCueDodgeDiagMP": ("Ayla", "ayla_cuewatch_dodge_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
+    "AylaCueStallDiagMP": ("Ayla", "ayla_cuewatch_dodge_diag_host.txt", [(r"CUEWATCH BP_Player", True)], []),
     # A remote's dodge cue echoed back after the local cue ended (700 ms added on the client): each dodge shown once on
     # the owner, both shown on the observer and the server, nothing cut short.
     "AylaDodgeLateEchoMP": ("Ayla", "ayla_dodge_late_mp_host.txt",

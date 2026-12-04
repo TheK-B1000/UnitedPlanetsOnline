@@ -38,6 +38,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/WorldSettings.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "GameFramework/Pawn.h"
@@ -1789,6 +1791,46 @@ namespace GOTANetTest
 			return true;
 		}), 0.f);
 	}
+	/** Diagnostic: every frame, each active dodge cue on this machine: position, rate, weight, pose tick, dilation. */
+	static void CueWatch(const TArray<FString>& Args)
+	{
+		static FTSTicker::FDelegateHandle Handle;
+		const double Until = FPlatformTime::Seconds() + (Args.Num() > 0 ? FCString::Atof(*Args[0]) : 30.0);
+		FTSTicker::GetCoreTicker().RemoveTicker(Handle);
+		UE_LOG(LogGOTANet, Log, TEXT("CUEWATCH on"));
+		Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Until](float Dt)
+		{
+			UWorld* W = GameWorld();
+			if (!W || FPlatformTime::Seconds() > Until)
+			{
+				Handle.Reset();
+				return false;
+			}
+			for (TActorIterator<ACharacter> It(W); It; ++It)
+			{
+				USkeletalMeshComponent* Mesh = It->GetMesh();
+				UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+				if (!Anim)
+				{
+					continue;
+				}
+				for (const FAnimMontageInstance* Inst : Anim->MontageInstances)
+				{
+					if (Inst && Inst->Montage && Inst->Montage->GetName() == TEXT("AM_GOTA_DodgeCue"))
+					{
+						UE_LOG(LogGOTANet, Log, TEXT("CUEWATCH %s [%s] id=%d pos=%.3f/%.3f rate=%.2f weight=%.2f playing=%d active=%d posetick=%d dil=%.2f/%.2f dt=%.3f rendered=%d"),
+							*It->GetName(), It->HasAuthority() ? TEXT("server") : It->IsLocallyControlled() ? TEXT("owner") : TEXT("observer"),
+							Inst->GetInstanceID(), Inst->GetPosition(), Inst->Montage->GetPlayLength(), Inst->GetPlayRate(), Inst->GetWeight(),
+							Inst->IsPlaying() ? 1 : 0, Inst->IsActive() ? 1 : 0, Mesh->PoseTickedThisFrame() ? 1 : 0, It->CustomTimeDilation,
+							W->GetWorldSettings() ? W->GetWorldSettings()->GetEffectiveTimeDilation() : -1.f, Dt, Mesh->WasRecentlyRendered(0.1f) ? 1 : 0);
+					}
+				}
+			}
+			return true;
+		}), 0.f);
+	}
+	static FAutoConsoleCommand CmdCueWatch(TEXT("gota.Net.CueWatch"), TEXT("Diagnostic: <seconds>: log each active dodge cue on this machine every frame."), FConsoleCommandWithArgsDelegate::CreateStatic(&CueWatch));
+
 	/** Server test: one deliberate server hitch (a long frame) right after a remote player's dodge cue starts here. */
 	static void HitchOnCue(const TArray<FString>& Args)
 	{

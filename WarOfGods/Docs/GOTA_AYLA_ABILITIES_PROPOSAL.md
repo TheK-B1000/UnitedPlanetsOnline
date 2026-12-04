@@ -534,3 +534,21 @@ AylaIronMP guard loss: **a test artifact**, with a narrow shared quirk underneat
 The quirk for a real player: a second block press in the last round trip of her own block gets a server block that is cancelled about one trip later. Without latency the same press is ignored, so the outcome (no guard after the first block ends) is the same; the difference is a brief guard and block animation seen on the server and by observers. Possible fix (not made, shared by every hero): the server ignores an `SR_EndBlock` that arrives sooner after the current block began than the connection's round trip plus a margin (the client cannot yet have played that block); or the block events carry a block number and the server ignores an end for an older block.
 
 Test changes: AylaIronMP (one StartBlock per press every 2.5 s; the host swings when the guard rises); the dodge checks for the new owner message and the server's sends; the original pair kept as `ayla_iron_hold_diag_*` (diagnostic only).
+
+### Host-view Stand Dodge duration: cause found, no change made (2026-12-04)
+
+The open item from Checkpoint 6: on the listen host, a remote Ayla's dodge cue (`AM_GOTA_DodgeCue`, 0.600 s) sometimes ran far past its length (0.97 s in the 9ada593 run, 1.59 s in `cp36net2_pkg`). Diagnostic package `AYLA_CP36NET_28b551a_809dea4141cb` (adds only the test command `gota.Net.CueWatch`, which logs every active dodge-cue instance on the host each frame: position, rate, weight, time dilation, whether the mesh ticked its pose).
+
+| Run (packaged, diagnostic) | Host's copy of the remote's cue | Host's own cue |
+|---|---|---|
+| Spam pattern, no hitch (`cuewatch_pkg`) | 0.57 s and 0.55 s, rate 1.00, dilation 1.00, longest pause 0.03 s, ended normally | n/a |
+| Real dodges, no hitch (`cuewatch_pkg`) | 0.56 s and 0.55 s, as above | 0.58 s and 0.58 s |
+| Real dodges, the dodging client stalled 1.0 s right after its first dodge (`cuewatch_stall_pkg`) | **1.74 s: frozen 1.36 s** (pose ticked in 15 of 131 samples), then cut off by her next cue (`INTERRUPTED`) | 0.58 s and 0.57 s |
+
+Cause: **none of the four candidates.** The server sent every cue on time and once (no delayed delivery, no duplicate), the rate was always 1.00, and the interruption is only a consequence. On a listen server, Unreal advances a remote player's character animation only when that player's movement updates arrive (the character movement component's autonomous pose tick, which keeps the server's root motion in step with the client), not every host frame. When the dodging player's own game hitches, it sends no movement, so the host holds her dodge pose until the updates resume, then plays the rest, and her next cue cuts it off. The `cp36net2_pkg` case matches exactly: the client advanced 5 frames in 0.92 s (a hitch on its machine) right after its first dodge, and the host released the late end and the next start together 28 host frames later.
+
+Decision: no code change. The fix would not be targeted: the same rule drives every montage of every remote player on a listen host (attacks, blocks, casts), and overriding it would put the server's animation out of step with the client's movement. Players see it only when the dodging player's own game stalls. Diagnostic case kept: `AylaCueStallDiagMP` (with `AylaCueSpamDiagMP` and `AylaCueDodgeDiagMP`), not certification.
+
+## Known issues (deferred, recorded 2026-12-04)
+
+- **Rapid-repress block flicker (shared block system, every hero).** Under latency, a second block press in the last round trip of the player's own block starts a server block that the client's late `SR_EndBlock` for the previous block cancels about one trip later. The player's own outcome matches the no-latency case (no guard after the first block ends), but the server and observers briefly see a guard and the block animation. Evidence and the two candidate fixes (ignore an `SR_EndBlock` that arrives sooner than RTT plus a margin after the block began, or number the blocks) are in the Checkpoint 6 follow-up above. Not changed: the author decided to leave the shared block system alone during Ayla's polish.
