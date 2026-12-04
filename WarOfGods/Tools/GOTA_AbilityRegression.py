@@ -41,6 +41,11 @@ AYLA_DRIFT_BAD = r"BODYDRIFT \S+ hero=Ayla samples=\d+ max=(4[5-9]|[5-9]\d|\d{3,
 # builds log every synchronous load as FlushAsyncLoading), and an effect is never missing at the release.
 NO_RELEASE_LOAD = [(r"(?s)Boss attack MoltenBoulder(?:(?!PROJECTILE MoltenBoulder launched).)*FlushAsyncLoading", False),
                    (r"released with an effect not loaded", False), (r"will not be used: its warning asset", False)]
+# Iron Dominion (Checkpoint 3.5): its cast, its placement line, and a strike a guard stopped.
+CAST_DOMINION = r"IronDominion \(IronDominion\) cast 0\.60s target=\S+ momentum-100\s"
+PLACED_DOMINION = (r"DOMINION BP_Player\S+ placed: radius 700, arms in 0\.8s, active 6\.0s; strike 6\.0 every 1\.0s \(boss x0\.50\); "
+                   r"slow x0\.30 \(boss x0\.15\), exposed x0\.15 \(boss x0\.08\); captures projectiles=1")
+BLOCKED_DOMINION = r"IronDominion reached BP_Enemy\S+ \(damage 6\.0, landed=0\)"
 # Multiplayer cases whose remote player is not the default UPA Warden: (client hero, client script).
 MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ayla_horde_client.txt"),
              "CombatVis": ("UPAWarden", "mp_combatvis_client.txt"), "CombatVisAyla": ("Ayla", "mp_combatvis_client.txt"),
@@ -49,7 +54,8 @@ MP_CLIENT = {"AylaMP": ("Ayla", "ayla_mp_client.txt"), "AylaHorde": ("Ayla", "ay
              "AylaIronMP": ("Ayla", "ayla_iron_mp_client.txt"),
              "AylaBladesMP": ("Ayla", "ayla_blades_mp_client.txt"),
              "AylaArsenalMP": ("Ayla", "ayla_arsenal_mp_client.txt"),
-             "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_client.txt")}
+             "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_client.txt"),
+             "AylaDominionMP": ("Ayla", "ayla_dominion_mp_client.txt")}
 # Multiplayer combat animation visibility (2026-11-25 fix, Docs/GOTA_MULTIPLAYER_COMBAT_ANIMATION.md). MTRACE lines are
 # montage starts this machine actually played; "observer" = the other player's fighter, "owner" = this player's own.
 VIS_HOST = [(r"MTRACE #\d+ \[server\] start Montage_SwordCombo on \S+ \(authority, player\)", (4, 40)),
@@ -468,7 +474,7 @@ CASES = {
           (r"incoming x1\.10 on a Blueprint hit: 10\.0 -> 11\.0", 1),
           (r"(?s)ends: Burnout 3\.0s.*?set -> 2/6.*?fragments=2/6.*?Burnout over; cooldown 19\.\ds left.*?fragments=2/6.*?\+1 \(regen\) -> 3/6", True),
           (r"(?s)ends: Burnout(?:(?!Burnout over).)*\+1 \(regen", False),
-          (r"cd=\[[^\]]*CyberneticOverdrive:19\.\d\]", True),
+          (r"cd=\[[^\]]*CyberneticOverdrive:19\.\d[ \]]", True),  # Iron Dominion (3.5) may follow it
           # a shield is not hers: 15% of her own 99.5, the 30 shield untouched; cast while blocking keeps the block montage
           (r"OVERDRIVE BP_Player\S+ up for 6\.0s: \S+ \S+ \S+ \S+ \S+ \S+ \S+; cost 14\.9 \(15% of 99\.5\)", 1),
           (r"pays 14\.9 health: 129\.5 -> 114\.6", 1), (r"shield absorbed", False), (r"shield=30\.0", True),
@@ -476,7 +482,7 @@ CASES = {
            r".*?STATE s0 \S+ hp=\S+ \S+ inv=0 blk=1 \S+ \S+ atk=0 montage=Montage_Shield_Block", True),
           # a reset clears it with its statuses; Veiled defers the cost; never fatal; defeat clears it
           (r"OVERDRIVE BP_Player\S+ cleared \(reset\) before Burnout", 3), (r"regen x1\.0 \(reset\)", 3),
-          (r"cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0 CyberneticOverdrive:0\.0\] gas=\[\] walkx=1\.00", True),
+          (r"cd=\[ThousandBlades:0\.0 LivingArsenal:0\.0 CyberneticOverdrive:0\.0(?: IronDominion:0\.0)?\] gas=\[\] walkx=1\.00", True),
           (r"(?s)cost (\d+\.\d) \(15% of \S+\)\s.*?cost waits: she cannot be damaged right now.*?Veiled off -> IsInvincible=0.*?pays \1 health", True),
           (r"cost waived: at 1\.0 health", 1), (r"(?s)cost waived.*?STATE s0 \S+ hp=1 ", True),
           (r"(?s)cleared \(defeated\) before Burnout.*?regen x1\.0 \(defeated\)", True),
@@ -495,6 +501,72 @@ CASES = {
         ("another hero: no Cybernetic Overdrive", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_overdrive_rules.txt",
          [(r"CyberneticOverdrive", False), (r"OVERDRIVE", False), (r"regen x", False)]),
     ],
+    "AylaDominion": [
+        ("Duel rules: momentum, arming escape, enter/leave/re-enter, statuses, strikes, block, free iron, capture, Veiled, immunity, cleanup",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1", "ayla_dominion_rules.txt",
+         [(r"IronDominion denied \(Momentum\)", 1), (r"IronDominion denied \(Cooldown\)", 1),
+          (CAST_DOMINION, 4), (PLACED_DOMINION, 4),
+          # arming: nothing happens for 0.8 s; the champion inside at the cast walked out before it armed and is untouched
+          (r"dominion=\[active=0 inside=0 casterInside=1 strikes=0", 1),
+          (r"(?s)\A(?:(?!DOMINION \S+ armed).)*DOMINION \S+: \S+ enters", False),
+          (r"(?s)DOMINION \S+ armed.*?dominion=\[active=1 inside=0 casterInside=1 strikes=0", True),
+          (r"IRON BP_Player\S+ \+5 \(iron dominion, inside\) -> 6/6", 1), (r"\(iron dominion, strike\) -> 6/6", True),
+          # inside: slowed 0.30 and exposed 0.15; strikes of 6 (6.9 with the exposure); no stagger
+          (r"ABILITY f1 gas=\[Slowed 0\.\ds x0\.30 Vulnerable 0\.\ds x0\.15\] immune=\[\] walkx=0\.70 dmgx=1\.00 inx=1\.15", True),
+          (r"(?s)strike 1: 1 inside, 1 landed\s.*?STATE s1 \S+ hp=253 \S+ \S+ blk=0 \S+ react=- atk=0 montage=- dist=300", True),
+          # leaving removes both at once; re-entering gives them again
+          (r"BP_Enemy\S+ left: 2 dome status\(es\) removed, 0 longer one\(s\) kept", 1),
+          (r"(?s)left: 2 dome status\(es\) removed.*?ABILITY f1 gas=\[\] immune=\[\] walkx=1\.00", True),
+          (r"strike \d: 0 inside, 0 landed", True), (r"DOMINION BP_Player\S+: BP_Enemy\S+ enters", 6),
+          # free iron inside her dome; her own volley never captured
+          (r"ThousandBlades free inside Iron Dominion \(6 fragment\(s\), none spent\)", 1),
+          (r"LivingArsenal free inside Iron Dominion \(\d fragment\(s\), none spent\)", 1),
+          (r"LivingArsenal cooldown x0\.50 inside Iron Dominion -> 2\.5s", 1),
+          (r"IRON BP_Player\S+ spent", False), (r"PROJECTILE ThousandBlades hit BP_Enemy\S+", 6), (r"tears apart ThousandBlades", False),
+          (r"DOMINION \S+ ended \(duration\): 6 strike\(s\), 0 projectile", 1), (r"dome ended \(duration\): 2 dome status\(es\) removed", 1),
+          # hostile projectiles: crossing the edge (1200 - 80 - 700 = 420) and fired from inside; Ayla untouched
+          (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+ after 4[12]\d", 1),
+          (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+ after 0\s", 1),
+          (r"tears apart TestPower from BP_Enemy\S+", 2), (r"PROJECTILE TestPower hit", False), (r"STATE s0 \S+ hp=130 ", True),
+          # a guarding champion blocks a strike
+          (BLOCKED_DOMINION, (1, 2)),
+          # Veiled: leases end, untouched; immune to slows: the slow resisted, the exposure applied
+          (r"BP_Enemy\S+ veiled: 2 dome status\(es\) removed", 1), (r"ABILITY f1 gas=\[Veiled", True),
+          (r"BP_Enemy\S+ resists the slow", 1), (r"resists the exposure", False),
+          (r"ABILITY f1 gas=\[Vulnerable 0\.\ds x0\.15\] immune=\[Slow\]", True),
+          # a longer slow from another source is never removed; a reset ends the dome; defeat releases, the round's end ends it
+          (r"BP_Enemy\S+ left: 1 dome status\(es\) removed, 1 longer one\(s\) kept", 1),
+          (r"DOMINION \S+ ended \(duration\): 6 strike\(s\), 2 projectile", 1),
+          (r"dome ended \(cleared\): 1 dome status\(es\) removed, 1 longer one\(s\) kept", 1), (r"DOMINION \S+ ended \(cleared\)", 1),
+          (r"BP_Enemy\S+ defeated: \d dome status", 1), (r"DOMINION \S+ ended \(source gone or round over\)", 1),
+          (r"ended \(replaced\)", False), (r"blocked=[1-9]", False)]),
+        ("Boss: slow resisted, exposure 0.08, strikes 3, Molten Boulder torn apart, Earthshaker untouched",
+         "?Opponent=AI?Hero=Ayla?DevHeroes=1?Boss=QuarryBehemoth", "ayla_dominion_boss.txt",
+         [(PLACED_DOMINION, 1), (r"BP_Boss\S+ enters \(boss\)", 1), (r"BP_Boss\S+ resists the slow", 1), (r"resists the exposure", False),
+          (r"ABILITY f1 gas=\[Vulnerable 0\.\ds x0\.08\] immune=\[Slow Stun\]", True),
+          (r"IronDominion reached BP_Boss\S+ \(damage 3\.0, landed=1\)", 6),
+          (r"PROJECTILE MoltenBoulder captured by GOTAIronDominionZone_\d+", 1), (r"tears apart MoltenBoulder from BP_Boss\S+", 1),
+          (r"PROJECTILE MoltenBoulder hit", False), (r"Boss Earthshaker hit BP_Player\S+ for 22\.0", 1), (r"tears apart (?!MoltenBoulder)", False),
+          (r"DOMINION \S+ ended \(duration\): 6 strike\(s\), 1 projectile", 1), (r"blocked=[1-9]", False)]),
+        ("Horde: through the local input with the wave attacking: enemies struck, refilled, free Living Arsenal at 2.5 s, ends on time",
+         "/Game/Arenas/Maps/L_Arena_TitansQuarry?game=/Script/WarOfGods.HordeGameMode?Mode=Horde?Arena=Quarry?Hero=Ayla?DevHeroes=1",
+         "ayla_dominion_horde.txt",
+         [(CAST_DOMINION, 1), (PLACED_DOMINION, 1),
+          (r"DOMINION BP_Player\S+: BP_Enemy\S+ enters", (1, 30)), (r"strike \d: [1-9]\d* inside, [1-9]", True),
+          (r"IRON BP_Player\S+ \+\d \(iron dominion, inside\) -> 6/6", 1),
+          (r"LivingArsenal free inside Iron Dominion", 1), (r"LivingArsenal cooldown x0\.50 inside Iron Dominion -> 2\.5s", 1),
+          (r"DOMINION \S+ ended \(duration\): 6 strike", 1), (r"blocked=[1-9]", False)]),
+        ("Story: refused without momentum; cast, armed, refilled, ends on time; then refused by its cooldown",
+         "/Game/Story/Maps/L_GOTA_Story_Prologue?game=/Script/WarOfGods.GOTAStoryGameMode?Mode=Story?Hero=Ayla?DevHeroes=1",
+         "ayla_dominion_story.txt",
+         [(r"IronDominion denied \(Momentum\)", 1), (CAST_DOMINION, 1),
+          (PLACED_DOMINION, 1), (r"DOMINION \S+ armed", 1), (r"IRON BP_Player\S+ \+6 \(iron dominion, inside\) -> 6/6", 1),
+          (r"DOMINION \S+ ended \(duration\): 6 strike", 1),
+          (r"(?s)ended \(duration\).*?IronDominion denied \(Cooldown\)", True), (r"blocked=[1-9]", False)]),
+        ("another hero: no Iron Dominion", "?Opponent=AI?Hero=UPAWarden?DevHeroes=1", "ayla_dominion_rules.txt",
+         [(r"IronDominion", False), (r"DOMINION", False)]),
+    ],
+    "AylaDominionMP": [],  # multiplayer only: each Ayla's dome over the other; remote telegraph, strikes, capture
     "AylaOverdriveMP": [],  # multiplayer only: a remote Ayla's Overdrive through her own input; server cost, statuses, Burnout
     "AylaArsenalMP": [],  # multiplayer only: a remote Ayla's three forms decided by the server; her Shield reflects the host's attack
     "AylaBladesMP": [],  # multiplayer only: host volley at a remote Ayla; the remote's volley and guarded perimeter
@@ -681,6 +753,20 @@ MP_STATUS = {
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(owner, player\)", 2),
                      (r"MTRACE #\d+ \[client\] start AM_GOTA_DodgeCue on \S+ \(observer, player\)", 2),
                      (r"BODY LAYER BP_Player\S+: AM_GOTA_DodgeCue -> own clip AS_Ayla_Stand_Dodge", (3, 4))]),
+    "AylaDominionMP": ("Ayla", "ayla_dominion_mp_host.txt",
+                       [(r"BP_Player_C_0: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),
+                        (r"BP_Player_C_1: IronDominion \(IronDominion\) cast 0\.60s target=BP_Player\S+ momentum-100\s", 1),  # the remote's, by its own input
+                        (PLACED_DOMINION, 2), (r"DOMINION BP_Player\S+: BP_Player\S+ enters", 2),
+                        (r"DOMINION BP_Player\S+ strike \d: 1 inside, 1 landed", (10, 12)),
+                        (r"BP_Player_C_1: ThousandBlades free inside Iron Dominion \(6 fragment\(s\), none spent\)", 1),
+                        (r"PROJECTILE TestPower captured by GOTAIronDominionZone_\d+", 1), (r"tears apart TestPower from BP_Player_C_0", 1),
+                        (r"PROJECTILE TestPower hit", False),
+                        (r"dome ended \(duration\): 2 dome status\(es\) removed", 2), (r"DOMINION \S+ ended \(duration\): 6 strike", 2),
+                        (r"blocked=[1-9]", False)],
+                       [(r"ZONE MARK IronDominion threat=1 warning=0\.\d\ds radius=700", 1), (r"ZONE MARK IronDominion threat=0 ", 1),
+                        (r"DOMINION MARK \S+ \[client\] telegraph: 16 shards, shell=1", 2), (r"DOMINION MARK \S+ \[client\] active shown", 2),
+                        (r"DOMINION MARK client strikes shown: 1", (8, 14)),
+                        (r"FEEDBACK CHIPS local=\[(Vulnerable \S+ Slowed|Slowed \S+ Vulnerable) \S+\]", True), (r"blocked=[1-9]", False)]),
     "AylaOverdriveMP": ("Ayla", "ayla_overdrive_mp_host.txt",
                         [(r"CyberneticOverdrive \(Overdrive\) cast 0\.15s while moving, cooldown 29\.0s", 1),  # the remote's, by her own input
                          (r"CyberneticOverdrive moving cast shown \(server\)", 1),

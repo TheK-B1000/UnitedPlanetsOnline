@@ -360,6 +360,15 @@ void UGOTAIronFragmentComponent::SetRegenScale(float Scale, const TCHAR* Why)
 	UE_LOG(LogGOTAIron, Log, TEXT("IRON %s regen x%.1f (%s)"), *GetNameSafe(GetOwner()), RegenScale, Why);
 }
 
+void UGOTAIronFragmentComponent::RefillFromDominion(const TCHAR* Why)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || MaxFragments <= 0 || UGOTACombatantObserver::IsCombatantDefeated(GetOwner()))
+	{
+		return;
+	}
+	Gain(MaxFragments - Fragments, *FString::Printf(TEXT("iron dominion, %s"), Why)); // logs only when it changes the count
+}
+
 void UGOTAIronFragmentComponent::Expose(APawn* Attacker, double Now)
 {
 	if (const double* Last = LastExposed.Find(Attacker); Last && Now - *Last < ExposeGap)

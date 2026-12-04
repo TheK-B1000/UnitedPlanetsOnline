@@ -1,0 +1,107 @@
+# Ayla Checkpoint 3.5 (2026-12-03): Iron Dominion in Duel against the AI champion (frozen, moved with Place).
+# Fighter 0 (Ayla) never moves, so the dome is always centred on her; Place puts the champion inside (3 m) or outside (10 m).
+r.MotionBlurQuality 0
+wait 6
+gota.Ability.AI off
+gota.Iron.Regen off
+# 1. below 100 Divine Momentum: refused, nothing spent
+gota.Duel.Momentum 0 60
+gota.Ability.Use 0 3
+wait 0.3
+# 2. cast with the champion inside; it escapes during the 0.8 s telegraph, so nothing touches it; Ayla refilled at arming
+gota.Duel.Momentum 0 100
+gota.Iron.Set 1
+gota.Ability.Place 300 1
+wait 0.3
+gota.Ability.Use 0 3
+wait 0.9
+gota.Ability.Dump
+gota.Ability.Place 1000 1
+wait 0.9
+gota.Ability.Dump
+gota.Iron.Dump
+# 3. it walks in: slowed 0.30 and exposed 0.15 while inside; strikes every second, no stagger (no hit montage)
+gota.Ability.Place 300 1
+wait 0.4
+gota.Ability.Dump
+wait 0.7
+gota.Duel.State 1
+wait 0.4
+gota.Duel.State 1
+# 4. it leaves: both dome statuses removed at once; a strike with nobody inside; then it re-enters
+gota.Ability.Place 1000 1
+wait 0.3
+gota.Ability.Dump
+wait 1
+gota.Ability.Place 300 1
+wait 0.3
+gota.Ability.Dump
+# 5. pressed again: refused (cooldown 45 s, momentum spent)
+gota.Duel.Momentum 0 100
+gota.Ability.Use 0 3
+wait 0.2
+# 6. inside her dome iron is free: Thousand Blades uses all 6 without spending them (her own volley is never captured),
+#    Living Arsenal spends nothing and its cooldown halves to 2.5 s
+gota.Iron.Set 0
+wait 0.2
+gota.Ability.Use 0 0
+wait 1.3
+gota.Iron.Dump
+gota.Ability.Use 0 1
+wait 1.2
+gota.Iron.Dump
+gota.Ability.Dump
+# 7. the dome runs out: all six strikes, its leases removed
+wait 3.6
+gota.Ability.Dump
+# 8. hostile projectiles: from outside, torn apart where they cross the edge; from inside, at once
+gota.Ability.ResetCooldowns
+gota.Ability.ResetCooldowns 1
+gota.Duel.Momentum 0 100
+gota.Ability.Place 1200 1
+wait 0.3
+gota.Ability.Use 0 3
+wait 1.6
+gota.Ability.Projectile 1 Fire 10
+wait 1
+gota.Ability.Place 300 1
+wait 0.3
+gota.Ability.Projectile 1 Fire 10
+wait 0.5
+gota.Duel.State 0
+# 9. a guarding champion blocks a strike (the delivery path's block); no stagger
+gota.Duel.Call 1 StartBlock
+wait 1.3
+gota.Duel.State 1
+# 10. a Veiled champion is untouched and its leases end; made immune to slows meanwhile, on its return the slow is
+#    resisted and the exposure is not
+gota.Ability.Status 1 Veiled 1.2 0
+gota.Net.Policy e0 Slow
+wait 0.4
+gota.Ability.Dump
+wait 1.3
+gota.Ability.Dump
+# 11. a longer slow from another source is never shortened or removed by the dome
+gota.Net.Policy e0 none
+gota.Ability.Status 1 Slowed 6 0.40 0
+wait 0.3
+gota.Ability.Place 1000 1
+wait 0.3
+gota.Ability.Dump
+# 12. a reset (round reset path) ends an active dome and removes only its own lease (the 6 s slow stays)
+wait 1
+gota.Ability.Place 300 1
+gota.Ability.ResetCooldowns
+gota.Duel.Momentum 0 100
+gota.Ability.Use 0 3
+wait 2
+gota.Ability.ResetCooldowns
+wait 0.3
+gota.Ability.Dump
+# 13. the champion defeated inside: its leases released, and the round's end ends the dome
+gota.Duel.Momentum 0 100
+gota.Ability.Use 0 3
+wait 2
+gota.Duel.Hurt 1 9999
+wait 0.5
+quit

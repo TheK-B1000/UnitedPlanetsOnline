@@ -22,6 +22,9 @@ gota.Ability.Dump
 gota.Ability.Use 0 2
 wait 0.2
 # 3. +20% ability damage: the Spear at 4.5 m deals 21.6 (18 x 1.2)
+#    (test setup, 2026-12-03: step 1's walk is ended before placing, so she is not still walking out of the Spear's 6 m
+#    range when she presses; no timing below changes)
+gota.Net.Hold stop
 gota.Iron.Set 6
 gota.Ability.Place 450 1
 wait 0.3

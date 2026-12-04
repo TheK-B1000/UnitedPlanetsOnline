@@ -1,12 +1,19 @@
 # Ayla Checkpoint 3.2 (2026-11-28): Thousand Blades in Horde, through the local input path (gota.Net.Ability).
 # Volley with 6 fragments; then a guarded Perimeter that intercepts an enemy's delivery projectiles.
+# Test setup (2026-12-03, Checkpoint 3.5): the wave is held still (Stunned, every living enemy) for each press, and she
+# faces the nearest enemy before the volley, so neither press races the wave: an enemy hugging her outside the volley's
+# arc gave "no target", and a swing landing 0.2 s before the guarded press broke her guard. The volley, the guard form,
+# the perimeter and its intercepts are unchanged; Barrage fires from the nearest enemy whatever its state.
 r.MotionBlurQuality 0
 # Setup only (not balance): Sustain keeps the idle test player alive through the wave.
 gota.Net.Sustain 60 70
 wait 20
 gota.Iron.Regen off
 gota.Iron.Set 6
-wait 0.3
+gota.Net.Status ea Stunned 3.5 0
+gota.Net.Hold block 0.3
+# the facing block press runs out before the volley (a press inside it would be the guard form)
+wait 2
 gota.Iron.Dump
 gota.Net.Ability 0
 wait 1.5
@@ -14,6 +21,7 @@ gota.Iron.Dump
 wait 5
 gota.Iron.Set 4
 gota.Iron.Barrage 2 0.5 10
+gota.Net.Status ea Stunned 3 0
 gota.Net.LocalCall MeleeStance
 wait 0.5
 gota.Net.LocalCall StartBlock

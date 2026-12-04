@@ -186,6 +186,10 @@ protected:
 	/** Server: takes the pending health cost through her damage system if she can be damaged now. True when paid. */
 	bool TryPayHealthCost();
 	void SetIronRegenScale(float Scale, const TCHAR* Why) const;
+	/** Server: Iron Dominion resolves: its dome where she stands (AGOTAIronDominionZone), replacing any earlier one. */
+	void StartDominion(const FGOTAAbilityDef& Def);
+	/** Server: she stands inside her own active Iron Dominion, so her iron abilities cost nothing. */
+	bool IsIronFree() const;
 	void PlayImpactPresentation(int32 Slot, const FVector& Location, AActor* Target);
 
 	// Effect helpers (server)

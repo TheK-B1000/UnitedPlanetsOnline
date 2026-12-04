@@ -108,24 +108,37 @@ namespace
 
 namespace GOTAGAS
 {
-	bool CanAffect(const AActor* Source, const APawn* Victim)
+	bool AreOpposed(const AActor* Source, const APawn* Other)
 	{
-		if (!Victim || Victim == Source || !UGOTACombatantObserver::FindDamageSystem(Victim) || UGOTACombatantObserver::IsCombatantDefeated(Victim))
+		if (!Other || Other == Source)
 		{
 			return false;
 		}
 		if (const APawn* SourcePawn = Cast<APawn>(Source))
 		{
 			const bool bSourcePlayer = SourcePawn->IsPlayerControlled();
-			const bool bVictimPlayer = Victim->IsPlayerControlled();
-			if (bSourcePlayer && bVictimPlayer && TeamOf(SourcePawn) == TeamOf(Victim))
+			const bool bOtherPlayer = Other->IsPlayerControlled();
+			if (bSourcePlayer && bOtherPlayer && TeamOf(SourcePawn) == TeamOf(Other))
 			{
 				return false; // co-op allies; Duel PvP uses a different TeamNumber per slot
 			}
-			if (!bSourcePlayer && !bVictimPlayer)
+			if (!bSourcePlayer && !bOtherPlayer)
 			{
 				return false; // enemy powers never hit other enemies
 			}
+		}
+		return true;
+	}
+
+	bool CanAffect(const AActor* Source, const APawn* Victim)
+	{
+		if (!Victim || Victim == Source || !UGOTACombatantObserver::FindDamageSystem(Victim) || UGOTACombatantObserver::IsCombatantDefeated(Victim))
+		{
+			return false;
+		}
+		if (!AreOpposed(Source, Victim))
+		{
+			return false;
 		}
 		const UGOTAHeroAbilityComponent* Abilities = Victim->FindComponentByClass<UGOTAHeroAbilityComponent>();
 		return !(Abilities && Abilities->IsUntargetable());
@@ -199,7 +212,7 @@ namespace GOTAGAS
 	}
 
 	AGOTAEffectZone* SpawnZone(AActor* Source, const FVector& Location, const FGOTAEffectPayload& Payload, float Radius, float Duration, float Interval,
-		UParticleSystem* BodyFX, float FXScale, UParticleSystem* ImpactFX, float ArmDelay)
+		UParticleSystem* BodyFX, float FXScale, UParticleSystem* ImpactFX, float ArmDelay, TSubclassOf<AGOTAEffectZone> ZoneClass)
 	{
 		UWorld* World = Source ? Source->GetWorld() : nullptr;
 		if (!World || !Source->HasAuthority() || Radius <= 0.f || Duration <= 0.f || Interval <= 0.f)
@@ -210,7 +223,7 @@ namespace GOTAGAS
 		Params.Owner = Source;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Params.bDeferConstruction = true;
-		AGOTAEffectZone* Zone = World->SpawnActor<AGOTAEffectZone>(AGOTAEffectZone::StaticClass(), FTransform(Location), Params);
+		AGOTAEffectZone* Zone = World->SpawnActor<AGOTAEffectZone>(ZoneClass ? ZoneClass.Get() : AGOTAEffectZone::StaticClass(), FTransform(Location), Params);
 		if (!Zone)
 		{
 			return nullptr;
@@ -427,6 +440,7 @@ void AGOTAEffectDelivery::Expire(const TCHAR* Why)
 	SetActorTickEnabled(false);
 	GetWorldTimerManager().ClearAllTimersForObject(this);
 	UE_LOG(LogGOTADelivery, Log, TEXT("%s %s ended (%s)"), IsA<AGOTAProjectile>() ? TEXT("PROJECTILE") : TEXT("ZONE"), *Payload.Label.ToString(), Why);
+	OnExpired(Why);
 	SetLifeSpan(0.25f); // lets the reliable impact reach clients before the channel closes
 }
 
@@ -581,6 +595,29 @@ void AGOTAProjectile::Tick(float DeltaSeconds)
 			}
 		}
 	}
+	// Ayla's Iron Dominion: an active dome destroys a hostile delivery projectile where it enters, unless the projectile
+	// reaches a fighter first. Checked before the dodge, so a capture spends nobody's perfect dodge.
+	AGOTAEffectZone* Captor = nullptr;
+	float CaptureAt = TNumericLimits<float>::Max();
+	for (TActorIterator<AGOTAEffectZone> It(World); It; ++It)
+	{
+		float Along = 0.f;
+		if (!It->HasExpired() && It->CaptureAlong(this, From, Dir, PathLength, Along) && Along < CaptureAt)
+		{
+			CaptureAt = Along;
+			Captor = *It;
+		}
+	}
+	if (Captor && (!Best || CaptureAt <= BestAlong))
+	{
+		const FVector HitAt = From + Dir * CaptureAt;
+		SetActorLocation(HitAt);
+		UE_LOG(LogGOTADelivery, Log, TEXT("PROJECTILE %s captured by %s after %.0f"), *Payload.Label.ToString(), *GetNameSafe(Captor), Travelled + CaptureAt);
+		Captor->OnCaptured(this, HitAt);
+		Multicast_Impact(HitAt);
+		Expire(TEXT("captured"));
+		return;
+	}
 	if (UGOTADuelFighterComponent* Fighter = Best ? Best->FindComponentByClass<UGOTADuelFighterComponent>() : nullptr; Fighter && Fighter->ConsumeDodgedDelivery(this))
 	{
 		// That fighter's perfect dodge covers this projectile only; it flies on and can still hit someone behind them.
@@ -707,7 +744,18 @@ void AGOTAEffectZone::BeginPlay()
 	else
 	{
 		LightGround();
+		OnShownArmed();
 	}
+}
+
+float AGOTAEffectZone::GetShownArmProgress() const
+{
+	if (!bArmPending)
+	{
+		return 1.f;
+	}
+	const float Span = FMath::Max(ArmsAt - WarnStartedAt, KINDA_SMALL_NUMBER);
+	return FMath::Clamp((GetWorld()->GetTimeSeconds() - WarnStartedAt) / Span, 0.f, 1.f);
 }
 
 void AGOTAEffectZone::Tick(float DeltaSeconds)
@@ -762,6 +810,7 @@ void AGOTAEffectZone::ShowArmed(const TCHAR* Why)
 	SetDecalLook(Edge, bShowsThreat ? DangerLook : FriendlyLook);
 	LightGround();
 	UE_LOG(LogGOTADelivery, Log, TEXT("ZONE MARK %s burning (%s)"), *ShownLabel.ToString(), Why);
+	OnShownArmed();
 }
 
 void AGOTAEffectZone::StartZone(float InDuration, float InInterval, float InArmDelay)
@@ -795,14 +844,7 @@ void AGOTAEffectZone::Pulse()
 	for (TActorIterator<APawn> It(World); It; ++It)
 	{
 		APawn* P = *It;
-		if (!GOTAGAS::CanAffect(Source.Get(), P))
-		{
-			continue;
-		}
-		float CapRadius, CapHalf;
-		CapsuleOf(P, CapRadius, CapHalf);
-		const FVector Where = P->GetActorLocation();
-		if (FVector::Dist2D(Where, Centre) > Radius + CapRadius || FMath::Abs(Where.Z - Centre.Z) > 250.f || !ClearLine(World, Centre, Where, P))
+		if (!GOTAGAS::CanAffect(Source.Get(), P) || !Covers(P))
 		{
 			continue;
 		}
@@ -813,4 +855,17 @@ void AGOTAEffectZone::Pulse()
 	{
 		Expire(TEXT("duration"));
 	}
+}
+
+bool AGOTAEffectZone::Covers(const APawn* P) const
+{
+	if (!P)
+	{
+		return false;
+	}
+	float CapRadius, CapHalf;
+	CapsuleOf(P, CapRadius, CapHalf);
+	const FVector Centre = GetActorLocation();
+	const FVector Where = P->GetActorLocation();
+	return FVector::Dist2D(Where, Centre) <= Radius + CapRadius && FMath::Abs(Where.Z - Centre.Z) <= 250.f && ClearLine(GetWorld(), Centre, Where, P);
 }

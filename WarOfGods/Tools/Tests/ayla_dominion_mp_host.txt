@@ -1,0 +1,25 @@
+# Ayla Checkpoint 3.5 multiplayer (2026-12-03), host side, both Ayla. The host casts Iron Dominion over the remote Ayla
+# (3 m away): the remote's screen shows the threat telegraph, the armed dome and the strikes, and its HUD the slow and
+# the exposure. Then the remote casts its own through its own input, over the host: the server decides its rules, the
+# remote's Thousand Blades is free inside it, and the host's projectile into it is torn apart.
+waitplayers 2 120
+r.MotionBlurQuality 0
+wait 20
+gota.Ability.AI off
+gota.Iron.Regen off
+gota.Ability.Place 300
+gota.Duel.Momentum 0 100
+gota.Duel.Momentum 1 100
+wait 0.5
+gota.Ability.Use 0 3
+wait 3
+gota.Ability.Dump
+wait 6
+gota.Ability.Place 300
+gota.Duel.Momentum 1 100
+wait 6.5
+gota.Ability.Projectile 0 Fire 10
+wait 1
+gota.Ability.Dump
+wait 20
+quit

@@ -1,0 +1,12 @@
+# Remote side of ayla_dominion_mp_host: under the host's dome (telegraph, active, strikes, HUD chips), then its own
+# Iron Dominion through its own input and a free Thousand Blades inside it.
+wait 18
+gota.Test.Body
+wait 14
+gota.Net.Ability -1 3
+wait 2.5
+gota.Net.Ability -1 0
+wait 2
+gota.Iron.Dump
+wait 25
+quit

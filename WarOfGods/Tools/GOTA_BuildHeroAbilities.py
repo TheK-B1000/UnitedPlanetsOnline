@@ -247,6 +247,28 @@ HEROES = {
              burnout=3.0, burnout_status=ST.SLOWED, burnout_magnitude=0.30, burnout_bonus_status=ST.VULNERABLE, burnout_bonus_magnitude=0.10,
              cast_fx=GFX + "P_Greystone_Ultimate_Glow_Activate", fx_scale=0.7, fx_life=1.5, kick=0.0,
              ai=dict(priority=0.8, min=0, max=900, max_hp=1.0)),
+        # Checkpoint 3.5. Card: "Control all metal in the arena." Ultimate (V): 100 Divine Momentum, cooldown 45 s, cast
+        # 0.6 s not interruptible. A stationary dome of 7 m where she casts it: harmless for 0.8 s (the telegraph: leave it
+        # now), then 6 s active. Enemies inside: Slowed 0.30 and exposed (Vulnerable, Iron Sense's 0.15) for as long as
+        # they stay, and a 6-damage fragment strike every second (blockable, no stagger); bosses: slow 0.15 (their slow
+        # immunity still decides), strikes 3, exposure 0.08. Hostile delivery projectiles entering it are destroyed; boss
+        # melee, slams, charges, grabs and hazards are never touched. Inside it Ayla is refilled to 6 every second,
+        # Thousand Blades and Living Arsenal cost nothing, and Living Arsenal's cooldown halves.
+        # Provisional numbers. TEMPORARY stand-ins: the cast clip mage_soell_cast_3 (a two-arm raise is needed), the
+        # Countess Blade Siphon effects, the engine sphere shell with M_GOTA_TEMP_IronDominionShell, and the fragment cones.
+        dict(id="IronDominion", name="Iron Dominion", short="Iron Dominion", kind=K.IRON_DOMINION, ult=True,
+             desc="Ultimate. Control all metal around her: a 7 m dome arms after 0.8 s and holds for 6 s. Enemies inside are slowed, "
+                  "exposed and struck by fragments every second (blockable); their projectiles entering it are torn apart. "
+                  "Inside it her fragments refill every second, Thousand Blades and Living Arsenal cost nothing and Living Arsenal's cooldown halves.",
+             damage=6, cooldown=45, momentum=100, cast=0.6, recovery=0.4, radius=700, interruptible=False, hit_response="None",
+             status=ST.SLOWED, status_duration=6.0, magnitude=0.30,
+             bonus_status=ST.VULNERABLE, bonus_duration=6.0, bonus_magnitude=0.15,
+             zone_duration=6.0, zone_interval=1.0, zone_arm=0.8, boss_scale=0.5, captures=True, arsenal_cd_scale=0.5,
+             shell_mesh="/Engine/BasicShapes/Sphere.Sphere", shell_material=MAT + "/M_GOTA_TEMP_IronDominionShell",
+             anim="/Game/Characters/Ayla/Animations/AS_Ayla_mage_soell_cast_3", rate=1.0,
+             cast_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/P_Countess_BladeSiphon_RingFX",
+             impact_fx=C + "/FX/Particles/Abilities/BladeSiphon/FX/p_Countess_BladeSiphon_HitFX", fx_scale=0.8, fx_life=1.5, kick=0.8,
+             ai=dict(priority=1.6, min=0, max=600)),
     ]),
 }
 
@@ -298,6 +320,38 @@ def overlay_material(name, color, strength):
     MEL.recompile_material(mat)
     EAL.save_asset(path)
     P("overlay", name)
+
+
+def shell_material(path):
+    """A see-through steel shell for a dome (TEMPORARY stand-in): unlit, translucent, two-sided, bright at its rim.
+    Made once; an existing one is kept (the ability set references it)."""
+    if EAL.does_asset_exist(path):
+        return EAL.load_asset(path)
+    folder, name = path.rsplit("/", 1)
+    EAL.make_directory(folder)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    mat.set_editor_property("two_sided", True)
+    fres = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, -600, 0)
+    fres.set_editor_property("exponent", 3.0)
+    fres.set_editor_property("base_reflect_fraction", 0.04)
+    col = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, -200)
+    col.set_editor_property("constant", unreal.LinearColor(0.55 * 3.0, 0.72 * 3.0, 1.0 * 3.0, 1))
+    mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, -100)
+    MEL.connect_material_expressions(col, "", mul, "A")
+    MEL.connect_material_expressions(fres, "", mul, "B")
+    MEL.connect_material_property(mul, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    op = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 150)
+    k = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 250)
+    k.set_editor_property("r", 0.45)
+    MEL.connect_material_expressions(fres, "", op, "A")
+    MEL.connect_material_expressions(k, "", op, "B")
+    MEL.connect_material_property(op, "", unreal.MaterialProperty.MP_OPACITY)
+    MEL.recompile_material(mat)
+    EAL.save_asset(path)
+    P("shell material", path)
+    return mat
 
 
 def build_set(hero, cfg):
@@ -388,6 +442,18 @@ def build_set(hero, cfg):
         d.set_editor_property("burnout_magnitude", float(a.get("burnout_magnitude", 0)))
         d.set_editor_property("burnout_bonus_status", a.get("burnout_bonus_status", ST.NONE))
         d.set_editor_property("burnout_bonus_magnitude", float(a.get("burnout_bonus_magnitude", 0)))
+        d.set_editor_property("zone_arm_delay", float(a.get("zone_arm", 0)))
+        d.set_editor_property("boss_effect_scale", float(a.get("boss_scale", 1.0)))
+        d.set_editor_property("captures_projectiles", bool(a.get("captures", False)))
+        d.set_editor_property("arsenal_cooldown_scale", float(a.get("arsenal_cd_scale", 1.0)))
+        if a.get("shell_mesh"):
+            shell_mesh = EAL.load_asset(a["shell_mesh"])
+            shell_mat = shell_material(a["shell_material"]) if a.get("shell_material") else None
+            if not shell_mesh or (a.get("shell_material") and not shell_mat):
+                raise RuntimeError("dome shell missing: %s %s" % (a["shell_mesh"], a.get("shell_material")))
+            d.set_editor_property("zone_shell_mesh", shell_mesh)
+            if shell_mat:
+                d.set_editor_property("zone_shell_material", shell_mat)
         for key, prop in (("near", "near_form"), ("far", "far_form")):
             fd = a.get(key)
             if not fd:

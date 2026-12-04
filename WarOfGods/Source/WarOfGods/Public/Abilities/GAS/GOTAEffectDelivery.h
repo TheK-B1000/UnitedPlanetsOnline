@@ -76,6 +76,9 @@ protected:
 	/** The source died or left: its deliveries end with it. */
 	bool SourceIsGone() const;
 
+	/** Server, once, inside Expire (any reason: duration, hit, reset, source gone): a subclass ends what it applied. */
+	virtual void OnExpired(const TCHAR* Why) {}
+
 	/** Milestone F3, drawing only: can this delivery hurt the player watching this screen? Decides red versus calm. */
 	bool ThreatensLocalViewer() const;
 	/** Milestone F3: a ground decal (the project's AOE indicator) that this machine alone draws. Null on a dedicated server. */
@@ -149,12 +152,33 @@ public:
 
 	virtual void Tick(float DeltaSeconds) override;
 
+	/**
+	 * Server, the projectile sweep (Iron Dominion): would this zone destroy Projectile on its step From + Dir * [0, Length]?
+	 * OutAlong is where along the step. The base zone never does.
+	 */
+	virtual bool CaptureAlong(const AGOTAProjectile* Projectile, const FVector& From, const FVector& Dir, float Length, float& OutAlong) const { return false; }
+	/** Server: this zone destroyed Projectile at At (the projectile expires itself). */
+	virtual void OnCaptured(AGOTAProjectile* Projectile, const FVector& At) {}
+
 protected:
 	virtual void BeginPlay() override;
 
-private:
-	void Pulse();
+	/** Server, on the zone's interval (the first at its arm delay). */
+	virtual void Pulse();
+	/** Server: is P inside the zone (the test every pulse makes: radius plus capsule, height, no wall from the centre)? */
+	bool Covers(const APawn* P) const;
+	/** Drawing, every screen: the zone just turned active here (countdown or the server's arm, whichever came first). */
+	virtual void OnShownArmed() {}
+	/** Drawing: 0..1 through this screen's arming countdown (1 once shown armed). */
+	float GetShownArmProgress() const;
+	bool IsShownArmed() const { return !bArmPending; }
 
+	double EndTime = 0.0;
+	float Interval = 1.f;
+	/** A warned zone: harmless for its arm delay, then the impact effect plays and the first pulse lands. */
+	bool bAnnounceArming = false;
+
+private:
 	/** F3, local only: the edge goes from a flashing amber warning, filling in, to red when the first pulse lands. */
 	void ShowArmed(const TCHAR* Why);
 	/** A few small flames inside a burning Fire zone; they go with the zone. */
@@ -170,24 +194,24 @@ private:
 	bool bArmPending = false;
 
 	FTimerHandle PulseTimer;
-	double EndTime = 0.0;
-	float Interval = 1.f;
-	/** A warned zone: harmless for its arm delay, then the impact effect plays and the first pulse lands. */
-	bool bAnnounceArming = false;
 };
 
 namespace GOTAGAS
 {
 	/** May Source's effects touch Victim? A living combatant, not the source, not an ally, not untargetable. */
 	WAROFGODS_API bool CanAffect(const AActor* Source, const APawn* Victim);
+	/** Sides only (CanAffect's team rule): co-op players are allies, enemies never oppose enemies, Duel slots oppose. */
+	WAROFGODS_API bool AreOpposed(const AActor* Source, const APawn* Other);
 	/** Server: apply Payload to one target. True if it landed. A perfect dodge, a block or full resistance carries no status. */
 	WAROFGODS_API bool DeliverEffect(APawn* Victim, AActor* Source, const FGOTAEffectPayload& Payload);
 	/** Server: fire a projectile. The source's outgoing damage modifiers are taken at launch. */
 	WAROFGODS_API AGOTAProjectile* FireProjectile(AActor* Source, const FVector& From, const FVector& Direction, const FGOTAEffectPayload& Payload,
 		float Speed, float CollisionRadius, float MaxDistance, UParticleSystem* BodyFX = nullptr, UParticleSystem* ImpactFX = nullptr, float FXScale = 1.f);
-	/** Server: start a zone at Location. The source's outgoing damage modifiers are taken when it starts. */
+	/** Server: start a zone at Location. The source's outgoing damage modifiers are taken when it starts. ZoneClass: a
+	 *  subclass with its own rules (Iron Dominion); null = the plain zone. */
 	WAROFGODS_API AGOTAEffectZone* SpawnZone(AActor* Source, const FVector& Location, const FGOTAEffectPayload& Payload, float Radius, float Duration,
-		float Interval, UParticleSystem* BodyFX = nullptr, float FXScale = 1.f, UParticleSystem* ImpactFX = nullptr, float ArmDelay = 0.f);
+		float Interval, UParticleSystem* BodyFX = nullptr, float FXScale = 1.f, UParticleSystem* ImpactFX = nullptr, float ArmDelay = 0.f,
+		TSubclassOf<AGOTAEffectZone> ZoneClass = nullptr);
 	/** Server: the hostile projectile that will reach Victim soonest, within MaxLead seconds (perfect dodge timing). */
 	WAROFGODS_API AGOTAProjectile* FindIncomingProjectile(const APawn* Victim, float MaxLead, float& OutLead);
 	/** Server: end every projectile and zone from Source (round reset, match transition). */

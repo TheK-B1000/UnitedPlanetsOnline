@@ -50,7 +50,16 @@ enum class EGOTAAbilityKind : uint8
 	 * StatusDuration: Status and BonusStatus on herself and fragment regeneration x FragmentRegenScale. Then Burnout for
 	 * BurnoutDuration: BurnoutStatus and BurnoutBonusStatus, no fragment regeneration. Cooldown counts from Burnout's end.
 	 */
-	Overdrive
+	Overdrive,
+	/**
+	 * Ayla's Iron Dominion (ultimate): a stationary dome of Radius where she casts it (AGOTAIronDominionZone, an effect
+	 * zone). Harmless for ZoneArmDelay (the telegraph), then for ZoneDuration: enemies inside are Status (slowed, x
+	 * Magnitude) and exposed (BonusStatus x BonusMagnitude) while they stay, and take Damage every ZoneInterval (blockable,
+	 * no stagger); bosses get the slow and the damage x BossEffectScale. Hostile delivery projectiles entering it are
+	 * destroyed (bCapturesProjectiles). Inside it, she is refilled every interval, Thousand Blades and Living Arsenal cost
+	 * nothing and Living Arsenal's cooldown is x ArsenalCooldownScale.
+	 */
+	IronDominion
 };
 
 /** Living Arsenal's form (what the server would make now, and what a cast made). */
@@ -238,6 +247,19 @@ struct WAROFGODS_API FGOTAAbilityDef
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float BurnoutMagnitude = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") EGOTAStatus BurnoutBonusStatus = EGOTAStatus::None;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Overdrive") float BurnoutBonusMagnitude = 0.f;
+
+	// --- Ayla, Checkpoint 3: Iron Dominion (IronDominion; defaults change nothing) ---
+	/** Seconds the zone is marked but harmless after it is placed (the arming telegraph). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") float ZoneArmDelay = 0.f;
+	/** Bosses inside: the slow and the strike damage x this (0.5 = half). Their status immunities still decide. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") float BossEffectScale = 1.f;
+	/** Hostile delivery projectiles entering the active zone are destroyed by the server. Nothing else is touched. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") bool bCapturesProjectiles = false;
+	/** Living Arsenal's cooldown when cast inside the caster's own active dome (0.5 = halved). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") float ArsenalCooldownScale = 1.f;
+	/** The dome's shell, drawn on every screen once it is active (temporary stand-in until final art). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") TSoftObjectPtr<class UStaticMesh> ZoneShellMesh;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dominion") TSoftObjectPtr<class UMaterialInterface> ZoneShellMaterial;
 
 	// --- presentation ---
 	/** Hero-specific animation played on the visible body (Paragon sequence). */

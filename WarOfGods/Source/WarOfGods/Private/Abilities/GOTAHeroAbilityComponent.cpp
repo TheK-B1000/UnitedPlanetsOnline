@@ -9,6 +9,7 @@
 #include "Abilities/GAS/GOTAGameplayTags.h"
 #include "Abilities/GOTAAbilityTypes.h"
 #include "Abilities/GOTAIronFragmentComponent.h"
+#include "Abilities/GOTAIronDominion.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
@@ -167,6 +168,23 @@ void UGOTAHeroAbilityComponent::LoadAbilitySet()
 		PreloadedAssets.Add(Def.GuardFX.LoadSynchronous());
 		PreloadedAssets.Add(Def.NearForm.Animation.LoadSynchronous());
 		PreloadedAssets.Add(Def.FarForm.Animation.LoadSynchronous());
+		PreloadedAssets.Add(Def.ZoneShellMesh.LoadSynchronous());
+		PreloadedAssets.Add(Def.ZoneShellMaterial.LoadSynchronous());
+		if (Def.ZoneDuration > 0.f || Def.Kind == EGOTAAbilityKind::IronDominion)
+		{
+			// A zone's ground marks (decal, flames), so its first cast never loads them on any screen.
+			TArray<FSoftObjectPath> ZoneAssets;
+			AGOTAEffectDelivery::AddPresentationAssets(ZoneAssets);
+			for (const FSoftObjectPath& Path : ZoneAssets)
+			{
+				PreloadedAssets.Add(Path.TryLoad());
+			}
+		}
+	}
+	if (AbilitySet && AbilitySet->MaxIronFragments > 0)
+	{
+		PreloadedAssets.Add(AbilitySet->IronFragmentMesh.LoadSynchronous()); // the orbit, the perimeter and Iron Dominion's shards
+		PreloadedAssets.Add(AbilitySet->IronFragmentMaterial.LoadSynchronous());
 	}
 }
 
@@ -328,6 +346,14 @@ FString UGOTAHeroAbilityComponent::DescribeState() const
 	{
 		S += TEXT(" ") + Overdrive;
 	}
+	if (GetOwner() && GetOwner()->HasAuthority())
+	{
+		const FString Dominion = AGOTAIronDominionZone::Describe(Cast<APawn>(GetOwner()));
+		if (!Dominion.IsEmpty())
+		{
+			S += TEXT(" ") + Dominion;
+		}
+	}
 	return S;
 }
 
@@ -434,7 +460,7 @@ EGOTAAbilityDenied UGOTAHeroAbilityComponent::ValidateServer(int32 Slot, APawn*&
 	{
 		return EGOTAAbilityDenied::Momentum;
 	}
-	if (Def->FragmentCostMin > 0)
+	if (Def->FragmentCostMin > 0 && !IsIronFree())
 	{
 		const UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
 		if (!Iron || Iron->GetFragments() < Def->FragmentCostMin)
@@ -510,7 +536,8 @@ EGOTAArsenalForm UGOTAHeroAbilityComponent::EvaluateArsenal(const FGOTAAbilityDe
 	OutDenied = EGOTAAbilityDenied::None;
 	const APawn* Owner = Cast<APawn>(GetOwner());
 	const UGOTAIronFragmentComponent* Iron = Owner ? Owner->FindComponentByClass<UGOTAIronFragmentComponent>() : nullptr;
-	const int32 Have = Iron ? Iron->GetFragments() : 0;
+	// Inside her own active Iron Dominion every form is free.
+	const int32 Have = IsIronFree() ? TNumericLimits<int32>::Max() : Iron ? Iron->GetFragments() : 0;
 	if (!Owner)
 	{
 		OutDenied = EGOTAAbilityDenied::Invalid;
@@ -597,7 +624,16 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 	bGuardCast = (bBlades && IsGuarding()) || CastForm == EGOTAArsenalForm::Shield;
 	const FGOTAAbilityForm* Form = CastForm == EGOTAArsenalForm::Striker ? &Def->NearForm : CastForm == EGOTAArsenalForm::Spear ? &Def->FarForm : nullptr;
 	CastFragments = 0;
-	if (Def->FragmentCostMin > 0)
+	// Iron Dominion: inside her own active dome, Thousand Blades and Living Arsenal cost nothing (the volley and the
+	// perimeter use her full cap) and Living Arsenal's cooldown is scaled. Decided here, from the server's positions.
+	const AGOTAIronDominionZone* FreeDome = bIron ? AGOTAIronDominionZone::FindActiveCovering(Owner) : nullptr;
+	if (Def->FragmentCostMin > 0 && FreeDome)
+	{
+		UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
+		CastFragments = bArsenal ? (Form ? Form->FragmentCost : Def->GuardFragmentCost) : (Iron ? Iron->GetMaxFragments() : 0);
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s free inside Iron Dominion (%d fragment(s), none spent)"), *GetNameSafe(Owner), *Def->AbilityId.ToString(), CastFragments);
+	}
+	else if (Def->FragmentCostMin > 0)
 	{
 		UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
 		const int32 Cost = bArsenal ? (Form ? Form->FragmentCost : Def->GuardFragmentCost) : (Iron ? Iron->GetFragments() : 0);
@@ -628,8 +664,14 @@ void UGOTAHeroAbilityComponent::ActivateServer(int32 Slot)
 	}
 	const double Now = ServerNow();
 	// Overdrive's cooldown starts when its Burnout ends: its duration and Burnout come first.
-	const float Cooldown = (bGuardCast && Def->GuardCooldown > 0.f) ? Def->GuardCooldown
+	float Cooldown = (bGuardCast && Def->GuardCooldown > 0.f) ? Def->GuardCooldown
 		: bMovingCast ? Def->Cooldown + Def->StatusDuration + Def->BurnoutDuration : Def->Cooldown;
+	if (bArsenal && FreeDome)
+	{
+		Cooldown *= FreeDome->GetArsenalCooldownScale();
+		UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s cooldown x%.2f inside Iron Dominion -> %.1fs"), *GetNameSafe(Owner), *Def->AbilityId.ToString(),
+			FreeDome->GetArsenalCooldownScale(), Cooldown);
+	}
 	CooldownEnd[Slot] = static_cast<float>(Now + Cooldown);
 	ActiveSlot = Slot;
 	CastTarget = Target;
@@ -1202,6 +1244,10 @@ void UGOTAHeroAbilityComponent::ResolveServer(int32 Slot, int32 HitIndex)
 		StartOverdrive(*Def, Slot);
 		FxLoc = Owner->GetActorLocation();
 		break;
+	case EGOTAAbilityKind::IronDominion:
+		StartDominion(*Def);
+		FxLoc = Owner->GetActorLocation();
+		break;
 	case EGOTAAbilityKind::Charge:
 	{
 		FVector Dir = Owner->GetActorForwardVector();
@@ -1365,6 +1411,54 @@ void UGOTAHeroAbilityComponent::ResolveArsenal(const FGOTAAbilityDef& Def, int32
 	UE_LOG(LogGOTAAbility, Log, TEXT("%s: %s %s strike %d/%d hit %d"), *GetNameSafe(Owner), *Def.AbilityId.ToString(), FormName, HitIndex + 1, Form.HitCount, Hit.Num());
 	const FVector FxLoc = Hit.Num() > 0 ? Hit[0]->GetActorLocation() : Owner->GetActorLocation() + Owner->GetActorForwardVector() * FMath::Min(Form.Range, 200.f);
 	Multicast_Impact(static_cast<uint8>(ActiveSlot), FxLoc, Hit.Num() > 0 ? Hit[0] : nullptr, static_cast<uint8>(HitIndex));
+}
+
+// ============================================================================ server: Iron Dominion
+
+bool UGOTAHeroAbilityComponent::IsIronFree() const
+{
+	return AGOTAIronDominionZone::FindActiveCovering(Cast<APawn>(GetOwner())) != nullptr;
+}
+
+void UGOTAHeroAbilityComponent::StartDominion(const FGOTAAbilityDef& Def)
+{
+	APawn* Owner = Cast<APawn>(GetOwner());
+	if (!Owner)
+	{
+		return;
+	}
+	// The existing zone: placed where she stands, harmless for its arm delay, then the dome's rules (AGOTAIronDominionZone).
+	FGOTAEffectPayload Strike;
+	Strike.Label = Def.AbilityId;
+	Strike.Damage = Def.Damage;
+	Strike.Element = Def.Element;
+	Strike.bCanBeBlocked = Def.bCanBeBlocked;
+	Strike.HitResponse = Def.HitResponse;
+	Strike.bInterrupts = false; // no stagger, no interrupt: a strike every second must not lock anyone
+	AGOTAIronDominionZone* Dome = Cast<AGOTAIronDominionZone>(GOTAGAS::SpawnZone(Owner, Owner->GetActorLocation(), Strike, Def.Radius, Def.ZoneDuration,
+		Def.ZoneInterval, nullptr, Def.FXScale, Def.ImpactFX.Get(), Def.ZoneArmDelay, AGOTAIronDominionZone::StaticClass()));
+	if (!Dome)
+	{
+		UE_LOG(LogGOTAAbility, Warning, TEXT("%s: %s could not place its dome"), *GetNameSafe(Owner), *Def.AbilityId.ToString());
+		return;
+	}
+	AGOTAIronDominionZone::ExpireOthers(Owner, Dome);
+	// Drawing: preloaded with the set on every peer (LoadAbilitySet), so Get() never loads anything here.
+	Dome->ShellMesh = Def.ZoneShellMesh.Get();
+	Dome->ShellMaterial = Def.ZoneShellMaterial.Get();
+	Dome->ShardMesh = AbilitySet ? AbilitySet->IronFragmentMesh.Get() : nullptr;
+	Dome->ShardMaterial = AbilitySet ? AbilitySet->IronFragmentMaterial.Get() : nullptr;
+	// Exposure is Iron Sense's own (bosses get its boss value); the slow and the strike scale for bosses with the ability.
+	const UGOTAIronFragmentComponent* Iron = Owner->FindComponentByClass<UGOTAIronFragmentComponent>();
+	FGOTADominionRules Rules;
+	Rules.Slow = Def.Status == EGOTAStatus::Slowed ? Def.Magnitude : 0.f;
+	Rules.SlowBoss = Rules.Slow * Def.BossEffectScale;
+	Rules.Expose = Def.BonusStatus == EGOTAStatus::Vulnerable ? Def.BonusMagnitude : 0.f;
+	Rules.ExposeBoss = Rules.Expose > 0.f ? (Iron ? Iron->ExposeMagnitudeBoss : Rules.Expose * Def.BossEffectScale) : 0.f;
+	Rules.BossDamageScale = Def.BossEffectScale;
+	Rules.bCapturesProjectiles = Def.bCapturesProjectiles;
+	Rules.ArsenalCooldownScale = Def.ArsenalCooldownScale;
+	Dome->ConfigureDominion(Rules);
 }
 
 // ============================================================================ server: Cybernetic Overdrive

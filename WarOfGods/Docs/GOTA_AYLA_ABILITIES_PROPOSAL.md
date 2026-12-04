@@ -412,3 +412,56 @@ What the runs show:
 - Multiplayer: the remote Ayla's cast through her own input while walking; the server takes 15.0 of her 100, applies the statuses and Burnout and refuses her press after it; the host earns no momentum from her cost; her own HUD shows Hasted and Empowered, then Slowed and Vulnerable.
 
 Not yet verified: packaged builds (checkpoint 6), and Overdrive under network latency.
+
+### Checkpoint 5: Iron Dominion (verified 2026-12-03)
+
+Code: `EGOTAAbilityKind::IronDominion` and its fields on `FGOTAAbilityDef` (`ZoneArmDelay`, `BossEffectScale`, `bCapturesProjectiles`, `ArsenalCooldownScale`, `ZoneShellMesh`, `ZoneShellMaterial`); `AGOTAIronDominionZone` (`GOTAIronDominion.h/.cpp`), a subclass of the existing `AGOTAEffectZone`; `StartDominion` and `IsIronFree` on `UGOTAHeroAbilityComponent`; `RefillFromDominion` on `UGOTAIronFragmentComponent`. The effect zone gained small hooks (`Pulse` and `OnShownArmed` made virtual, `OnExpired`, `Covers`, `CaptureAlong`/`OnCaptured`, an optional zone class for `GOTAGAS::SpawnZone`), and `GOTAGAS::AreOpposed` was split out of `CanAffect` unchanged. No new damage, status, projectile or cooldown system: the strikes go through `GOTAGAS::DeliverEffect`, the slow and exposure are the existing Slowed and Vulnerable through `ApplyStatusTo`, the cooldown and momentum cost are the slot's.
+
+Behaviour as built (provisional numbers from the proposal):
+
+| | Value |
+|---|---|
+| Cast | V, 100 Divine Momentum, 0.6 s, not interruptible; cooldown 45 s |
+| Dome | radius 700 cm, centred where she stands at the cast's resolve, stationary |
+| Arming | 0.8 s: nothing happens to anyone (no status, no strike, no capture). Threatened screens see the zone's amber warning decal and growing fill, plus 16 fragment shards rising and flickering round the edge |
+| Active, 6 s | the steel shell appears; the shards orbit; a strike every second after arming (six in all) |
+| Enemies inside | Slowed 0.30 and Vulnerable 0.15 (Iron Sense's value) as 1 s leases refreshed while inside, removed the moment they leave, are Veiled, die or the dome ends. A fragment strike of 6 each second through the delivery path: blockable, no stagger or interrupt (6.9 on an exposed target) |
+| Bosses inside | slow 0.15 (the Quarry Behemoth's slow immunity still resists it), exposure 0.08 (Iron Sense's boss value), strikes 3 |
+| Projectiles | hostile delivery projectiles crossing its edge, or fired from inside, are destroyed by the server (the Molten Boulder included). Her own, an ally's, and non-projectile boss attacks (melee, charge, slam, grab, hazards) are never touched |
+| Ayla inside her own dome | refilled to 6 on entering and at every strike; Thousand Blades and Living Arsenal cost nothing (the volley uses all 6); Living Arsenal's cooldown halves (2.5 s). Outside it: no bonuses |
+| Ends | after 6 s, on reset or round end, or when she is defeated; leases are released then |
+
+**Leases never shorten other statuses.** The dome refreshes its slow and exposure only when they are about to run out (under 0.5 s left), so a longer slow from another source keeps its own duration, and on exit only a status with a lease's time or less is removed: a longer one stays. An immune target is asked once per visit (one "resists" line).
+
+**Remote players under latency.** The arming is the zone's existing telegraph (each screen counts down less half its ping; the server's reliable arm turns it active if that arrives first). The shell, shard assets and zone decals are preloaded with the ability set on every peer, so the first cast loads nothing.
+
+**A new dome replaces an older one** of the same caster (defensive: with a 45 s cooldown and a 7.4 s dome it cannot happen in play, and it is not covered by a test).
+
+Temporary stand-ins (art needs): the cast clip `AS_Ayla_mage_soell_cast_3` (a two-arm raise is needed); Countess Blade Siphon ring and hit effects; the shell is the engine sphere with `M_GOTA_TEMP_IronDominionShell` (an unlit, translucent fresnel material made by the ability builder); the shards are her fragment cones. No metal audio yet.
+
+Development runs (not counted): `dominion_dev1` (placeholder checks) showed that the script's block step came after the dome had ended, and that a reset clears an old dome before a recast (so "replaced" was not reachable from tests); the script was reordered. `dominion_dev2` (the final code and checks) passed all six cases.
+
+Editor regression, 2026-12-03 (the final Iron Dominion code; machine idle throughout: GPU 0-1%, CPU at most 18%):
+
+| Run | Scope | Result |
+|---|---|---|
+| First pass (`cp35_full`) | the complete suite, 124 cases | **122 passed, 2 failed**, 0 inconclusive, 0 deferred. All six Iron Dominion cases passed |
+| Rerun 1 (`cp35_rerun`) | AylaBlades, AylaOverdrive (8) | 6 passed, 2 failed (different races, below) |
+| Rerun 2 (`cp35_rerun2`) | AylaBlades, AylaOverdrive (8) | 7 passed, 1 failed (Blades Horde: a fault in my new setup, below) |
+| Rerun 3 (`cp35_rerun3`) | AylaBlades (4) | 4 passed |
+
+The first-pass failures, kept as they happened (neither is an Iron Dominion defect; no Dominion code is on either path, and no dome was active):
+
+- **AylaOverdrive, Duel rules**: two checks expected the cooldown list to end at Overdrive; it now ends with Iron Dominion's slot (`CyberneticOverdrive:19.6 IronDominion:0.0]`). The values were right. The two checks now allow the new slot (test change only).
+- **AylaBlades, Horde**: a live-wave race. A Ground Smash hit Ayla 0.2 s after her block press and broke her guard, so the next press was (correctly) a volley, not the guard form.
+
+Rerun 1 found two more races in the same old scripts: in Blades Horde an enemy hugging her outside the volley's 40-degree arc gave "no target"; in Overdrive's Duel rules her hasted walk from step 1 was still going when the champion was placed at 4.5 m, so the Spear (range 6 m) was refused out of range. Test setup was hardened, no gameplay changed: Overdrive's script ends the walk (`gota.Net.Hold stop`) before the placement, with no timing change; Blades Horde holds the wave still (`gota.Net.Status ea Stunned`) for each press and faces her to the nearest enemy first. Rerun 2 showed the facing block press was still active at the volley (it cast the guard form), so the volley now waits 2 s after it. Only the affected groups were rerun, as instructed.
+
+What the runs show:
+
+- Duel rules: refused below 100 momentum; the champion inside at the cast leaves during the arming and is untouched; she is refilled 1 to 6 at arming; inside it gets Slowed x0.30 and Vulnerable x0.15 (`walkx=0.70 inx=1.15`), strikes of 6 (260 to 253.1), no hit montage; leaving removes both at once, a strike with nobody inside, re-entering gives them again; a second press refused by the cooldown; inside, Thousand Blades fires 6 and Living Arsenal strikes with nothing spent, Living Arsenal's cooldown 2.5 s; her own blades never captured; six strikes, then its leases removed; a test projectile torn apart where it crosses the edge (after 420) and one fired from inside (after 0), Ayla untouched; a guarding champion's strike blocked (`landed=0`, block reaction only); Veiled removes its leases; made immune to slows, the slow is resisted and the exposure applied; a 6 s slow from another source is kept on exit and on reset; a reset ends the dome; the champion's defeat and the round's end clean up.
+- Boss: the Quarry Behemoth inside resists the slow, is exposed x0.08, takes six strikes of 3.0; its Molten Boulder is torn apart; its Earthshaker hits Ayla for 22 untouched by the dome.
+- Horde, with the wave attacking: four enemies inside struck each second, she is refilled, Living Arsenal free with a 2.5 s cooldown, the dome ends on time. Story: refused without momentum, then cast, armed, refilled, ends on time, and refused by its cooldown. Another hero: no Iron Dominion.
+- Multiplayer: the host's dome over the remote Ayla: the remote's screen shows the threat warning (`threat=1`), the telegraph shards and shell, the active dome and every strike; its HUD shows Slowed and Vulnerable. The remote's own dome through its own input: the server places it, strikes the host, makes the remote's Thousand Blades free, and tears apart the host's projectile.
+
+Not yet verified: packaged builds and network latency (checkpoint 6).

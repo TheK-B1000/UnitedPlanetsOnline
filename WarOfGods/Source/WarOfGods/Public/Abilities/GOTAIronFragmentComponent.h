@@ -68,6 +68,8 @@ public:
 	/** Server, Cybernetic Overdrive: regeneration speed (2 = twice as fast; 0 = none, Burnout; 1 = normal). */
 	void SetRegenScale(float Scale, const TCHAR* Why);
 	float GetRegenScale() const { return RegenScale; }
+	/** Server, Iron Dominion: she is inside her own active dome, so she is refilled to the cap (logged with Why). */
+	void RefillFromDominion(const TCHAR* Why);
 	FString DescribeState() const;
 	/** This peer's drawing: orbit and ring pieces actually drawable (visible and not hidden in game). */
 	FString DescribePresentation() const;

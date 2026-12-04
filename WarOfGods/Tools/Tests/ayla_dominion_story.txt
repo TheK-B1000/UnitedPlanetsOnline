@@ -1,0 +1,19 @@
+# Ayla Checkpoint 3.5 (2026-12-03): Iron Dominion in Story through the local input path (no target needed): refused
+# without momentum; with 100 it is cast, arms, refills her and ends on time; pressed again, refused by its cooldown.
+r.MotionBlurQuality 0
+wait 15
+gota.Iron.Regen off
+gota.Iron.Set 0
+gota.Net.Ability -1 3
+wait 0.5
+gota.Net.Momentum 0 100
+wait 0.3
+gota.Net.Ability -1 3
+wait 2.5
+gota.Iron.Dump
+wait 6
+gota.Net.Momentum 0 100
+gota.Net.Ability -1 3
+wait 0.5
+gota.Iron.Dump
+quit

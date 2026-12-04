@@ -1,0 +1,21 @@
+# Ayla Checkpoint 3.5 (2026-12-03): Iron Dominion in Horde through the local input path, with the wave attacking:
+# 100 momentum spent, the dome arms and holds 6 s, enemies inside are slowed, exposed and struck; she is refilled and
+# Living Arsenal is free with its cooldown halved; the dome ends on time.
+r.MotionBlurQuality 0
+# Setup only (not balance): Sustain keeps the idle test player alive through the wave.
+gota.Net.Sustain 60 70
+wait 22
+gota.Iron.Regen off
+gota.Iron.Set 0
+gota.Net.Momentum 0 100
+wait 0.3
+gota.Net.Ability -1 3
+wait 2.5
+gota.Iron.Dump
+gota.Net.Ability -1 1
+wait 2
+gota.Iron.Dump
+wait 5
+gota.Iron.Dump
+gota.Net.Sustain 0
+quit
